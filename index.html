@@ -1472,7 +1472,7 @@
         </div>
 
         <div style="display: flex; justify-content: flex-end; margin: -9px 0 8px;">
-            <button type="button" style="padding: 4px 12px; width: auto; margin: 0; font-size: 0.78rem; font-weight: bold; line-height: 1.2; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: #1e293b; white-space: nowrap; cursor: pointer;" onclick="app.openSeasonInfoModal()" title="공통 룰·관장 패시브·라운드 특수 룰·HP">시즌 규칙</button>
+            <button type="button" style="padding: 4px 12px; width: auto; margin: 0; font-size: 0.78rem; font-weight: bold; line-height: 1.2; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: #1e293b; white-space: nowrap; cursor: pointer;" onclick="app.openSeasonInfoModal()" title="공통 룰·관장 패시브·라운드 특수 룰·HP">규칙</button>
         </div>
 
         <div id="floating-save-bar">
@@ -4179,7 +4179,7 @@ const app = {
         return Number.isFinite(start) && Number.isFinite(end) && now >= start - 7 * 24 * 60 * 60 * 1000 && now <= end;
     },
 
-    // 멤버 탭 타입 필터: 진행중인 배틀 타입은 🔴 표시 후 '진행중인 배틀' 바로 아래로 (배틀 타입 순서)
+    // 멤버 탭 타입 필터: 진행중인 배틀 타입은 🔸 표시 후 '진행중인 배틀' 바로 아래로 (배틀 타입 순서)
     arrangeRosterFilterOptions() {
         const select = document.getElementById('roster-filter');
         if (!select) return;
@@ -4194,7 +4194,7 @@ const app = {
         if (battleOpt) battleOpt.style.display = active ? '' : 'none';
         const rank = opt => { const i = battleTypes.indexOf(opt.value); return i >= 0 ? i : 100 + Number(opt.dataset.order); };
         typeOptions.sort((a, b) => rank(a) - rank(b)).forEach(opt => {
-            opt.textContent = battleTypes.includes(opt.value) ? `🔴 ${opt.dataset.label}` : opt.dataset.label;
+            opt.textContent = battleTypes.includes(opt.value) ? `🔸 ${opt.dataset.label}` : opt.dataset.label;
             select.appendChild(opt);
         });
     },
@@ -5592,7 +5592,9 @@ const app = {
             for (let i = 1; i <= maxRound; i++) {
                 const isCurrent = (i === actualRound);
                 const isPast = (i < actualRound);
-                const label = `${this.roundLabel(i)} ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
+                const normalCount = this.normalRoundCount || 3;
+                const shortName = i <= normalCount ? `${i}라운드` : `엑스트라 ${i - normalCount}`; // 드롭다운은 짧게
+                const label = `${shortName} ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
                 optionsHtml += `<option value="${i}" ${i === parseInt(this.viewingRound) ? 'selected' : ''}>${label}</option>`;
             }
             selector.innerHTML = optionsHtml;
