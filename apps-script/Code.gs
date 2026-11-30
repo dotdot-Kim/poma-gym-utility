@@ -1182,8 +1182,8 @@ function invalidateTierCache_() {
 function updateTierCache() { return invalidateTierCache_(); }
 
 // Spec tiers are relative: rank every user's spec score and cut by percentile.
-// Top 5% Master, to 20% Hyper, to 50% Super, to 90% Regular, bottom 10% Beginner.
-const PMEX_SPEC_TIER_RATIOS = Object.freeze([["Master", 0.05], ["Hyper", 0.20], ["Super", 0.50], ["Regular", 0.90]]);
+// Top 7% Master, to 25% Hyper, to 55% Super, to 90% Regular, bottom 10% Beginner.
+const PMEX_SPEC_TIER_RATIOS = Object.freeze([["Master", 0.07], ["Hyper", 0.25], ["Super", 0.55], ["Regular", 0.90]]);
 const PMEX_SPEC_CUTOFF_CACHE_SECONDS = 600;
 
 function tierListByCode_(tierList) {
@@ -1255,7 +1255,7 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
 
 function getSpecTierCutoffs_(memberData, headers, byCode) {
   const cache = CacheService.getScriptCache();
-  const key = "PMEX_SPEC_CUTOFFS_V2_" + getTierVersion_();
+  const key = "PMEX_SPEC_CUTOFFS_V3_" + getTierVersion_();
   const cached = cache.get(key);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   if (!memberData) {
@@ -1289,7 +1289,7 @@ function refreshAllMemberTiers() {
     const h = headerMap_(data[0]);
     const byCode = tierListByCode_(getTierListCached_());
     const cutoffs = computeSpecTierCutoffs_(data, h, byCode);
-    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_V2_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_V3_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
     const output = [];
     const gyms = {};
     let changed = 0;

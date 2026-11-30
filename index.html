@@ -2858,7 +2858,7 @@ const app = {
     },
 
     // [신규] 총 스펙 점수에 따라 자동으로 티어를 판독하는 함수
-    // 전체 유저 스펙 점수 순위 기준(서버가 계산한 기준점): 상위 5% 마스터, 20% 하이퍼, 50% 슈퍼, 90% 레귤러, 하위 10% 비기너
+    // 전체 유저 스펙 점수 순위 기준(서버가 계산한 기준점): 상위 7% 마스터, 25% 하이퍼, 55% 슈퍼, 90% 레귤러, 하위 10% 비기너
     getTierByScore(totalScore, cutoffs) {
         const cut = cutoffs || (this.gymData && this.gymData.specTierCutoffs);
         if (!(totalScore > 0)) return "Beginner";
