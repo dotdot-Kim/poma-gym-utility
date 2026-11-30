@@ -1161,7 +1161,7 @@ function buildTierItem_(row, layout) {
   return {
     charCode: charCode,
     type: type,
-    name: safeDisplayText_(row[2] || charCode, 40),
+    name: safeCharName_(row[2] || charCode, 40),
     finalScore: weight ? Number((weighted / weight).toFixed(2)) : 0,
     voteCount: voteList.length,
     towerPotRequired: voteList.length ? towerCount / voteList.length >= 0.5 : false,
@@ -2958,6 +2958,14 @@ function safeDisplayText_(value, maxLength) {
   return String(value == null ? "" : value)
     .replace(/[\u0000-\u001F\u007F]/g, "")
     .replace(/[<>&"'`]/g, "")
+    .trim()
+    .substring(0, maxLength || 100);
+}
+// Character names come from the owner-managed Char_DB and may contain "&" (e.g. sync pair names).
+function safeCharName_(value, maxLength) {
+  return String(value == null ? "" : value)
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/[<>"'`]/g, "")
     .trim()
     .substring(0, maxLength || 100);
 }
