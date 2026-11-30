@@ -1434,7 +1434,7 @@
         </div>
         <datalist id="roster-char-options"></datalist>
         <div id="roster-filter-summary" style="font-size: 11px; color: #2563eb; margin-bottom: 4px;"></div>
-        <p style="font-size: 11px; color: gray; margin-bottom: 10px;">* 멤버 이름 터치 시 필터링된 전체 보유 캐릭터와 사탕 개수 팝업 출력 · <span style="color:#a855f7; font-weight:bold;">EX존</span>·초각성 캐릭터가 앞에 표시됩니다</p>
+        <p style="font-size: 11px; color: gray; margin-bottom: 10px;">* 멤버 이름 터치 시 필터링된 전체 보유 캐릭터와 사탕 개수 팝업 출력 · 밸류 높은 순으로 표시되고, 타입 하나로 거르면 그 타입의 <span style="color:#a855f7; font-weight:bold;">EX존</span> 캐릭터가 앞에 옵니다</p>
         <div id="roster-list-container"></div>
     </div>
 
@@ -4194,10 +4194,10 @@ const app = {
         }));
     },
 
-    // 캐릭터 정렬: EX존 → 초각성 → 스펙 점수 높은 순
-    sortRosterChars(chars, pinnedCode) {
+    // 정렬: 검색한 캐릭터 → (타입 하나로 거를 때만) 그 타입의 EX존 → 밸류 점수 높은 순
+    sortRosterChars(chars, pinnedCode, exZoneFirst = false) {
         const charDB = (this.gymData && this.gymData.charDB) || {};
-        const weight = c => (c.code === pinnedCode ? 4 : 0) + (charDB[c.code] && charDB[c.code].exZone ? 2 : 0) + (c.level === 6 ? 1 : 0);
+        const weight = c => (c.code === pinnedCode ? 4 : 0) + (exZoneFirst && charDB[c.code] && charDB[c.code].exZone ? 2 : 0);
         const score = c => (charDB[c.code]?.valueScore || 0) * this.getMultiplier(charDB[c.code], c.level);
         return chars.sort((a, b) => (weight(b) - weight(a)) || (score(b) - score(a)));
     },
@@ -4259,7 +4259,7 @@ const app = {
                 tier: this.getTierByScore(totalScore),
                 score: dynamicScore.toFixed(1),
                 searchHit,
-                chars: this.sortRosterChars(filteredChars, search.code)
+                chars: this.sortRosterChars(filteredChars, search.code, filterVal !== 'all' && filterVal !== 'battle')
             };
         });
 
