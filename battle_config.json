@@ -1,11 +1,17 @@
 {
     "isActive": true,
-    "seasonName": "「집결 신오 체육관 관장들」",
-    "startDate": "2026-10-03",
-    "endDate": "2026-10-10",
+    "seasonName": "「제5회 집결! 관동 체육관 관장」",
+    "startDate": "2026-12-03",
+    "endDate": "2026-12-10",
     "types": [
-        "Type_Grass", "Type_Flying", "Type_Fairy", "Type_Dragon", 
-        "Type_Dark", "Type_Fighting", "Type_Poison", "Type_Ground"
+        "Type_Fighting",
+        "Type_Electric",
+        "Type_Ground",
+        "Type_Fire",
+        "Type_Psychic",
+        "Type_Ghost",
+        "Type_Rock",
+        "Type_Bug"
     ],
     "jokerPicks": [
         {
@@ -23,7 +29,11 @@
         {
             "charCode": "C031",
             "type": "ALL",
-            "round": [1, 2, 3]
+            "round": [
+                1,
+                2,
+                3
+            ]
         }
     ]
 }
