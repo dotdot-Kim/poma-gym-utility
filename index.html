@@ -2143,7 +2143,7 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbwfpt4ZEV2F_qyiEi8mc3U2D2GC2Wfvv3Y5YQDIpNnUnb8VFxDPG-4wZrVKD8ngS9fDwQ/exec";
-const APP_VERSION = "3.0.7";
+const APP_VERSION = "3.0.8";
 const CHAR_FALLBACK_ICON = "icons/C000.png";
 
 // Ordinary cache/auth failures retain this page's values; operation receipts must be durable.
@@ -2854,12 +2854,21 @@ const app = {
     },
 
     // [신규] 총 스펙 점수에 따라 자동으로 티어를 판독하는 함수
+    // 전체 유저 스펙 점수 순위 기준(서버가 계산한 기준점): 상위 5% 마스터, 20% 하이퍼, 50% 슈퍼, 90% 레귤러, 하위 10% 비기너
     getTierByScore(totalScore) {
-        if (totalScore >= 2150) return "Master";   // 1500점 이상이면 마스터
-        if (totalScore >= 1500) return "Hyper";    // 1000점 이상이면 하이퍼
-        if (totalScore >= 700) return "Super";    // 400점 이상이면 슈퍼
-        if (totalScore >= 100)  return "Regular";  // 100점 이상이면 레귤러
-        return "Beginner";                        // 그 이하는 비기너
+        const cut = this.gymData && this.gymData.specTierCutoffs;
+        if (!(totalScore > 0)) return "Beginner";
+        if (cut && cut.total > 0) {
+            for (const tier of ["Master", "Hyper", "Super", "Regular"]) {
+                if (cut[tier] !== null && cut[tier] !== undefined && totalScore >= cut[tier] - 1e-6) return tier;
+            }
+            return "Beginner";
+        }
+        if (totalScore >= 2150) return "Master";
+        if (totalScore >= 1500) return "Hyper";
+        if (totalScore >= 700) return "Super";
+        if (totalScore >= 100) return "Regular";
+        return "Beginner";
     },
 
     // ==========================================
