@@ -1538,7 +1538,7 @@
     <div class="strategy-header" style="min-height: auto; padding: 14px 16px;">
         <div style="flex: 1; min-width: 0;">
             <h3 style="margin:0; font-size:1.05rem; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">내 로스터 수정</h3>
-            <span style="font-size:0.75rem; opacity:0.8; display:block; margin-top:2px;">보유 중인 캐릭터 현황 저장</span>
+            <button type="button" style="display: inline-block; width: auto; margin: 4px 0 0 0; padding: 2px 9px; font-size: 0.7rem; font-weight: bold; line-height: 1.3; border-radius: 999px; border: 1px solid rgba(255,255,255,0.45); background: transparent; color: #e2e8f0; white-space: nowrap; cursor: pointer;" onclick="app.openCaptureModal()" title="게임 캡처 화면으로 로스터 갱신">캡처로 갱신</button>
         </div>
         
         <button class="header-compact-btn" style="gap: 4px; padding: 0 10px;" onclick="app.openCandyModal()" title="사탕 보유 개수 입력"><img src="./icons/candy/Yellow.png" alt="" style="width: 18px; height: 18px; object-fit: contain;">사탕</button>
@@ -2117,6 +2117,21 @@
         <div style="display: flex; gap: 10px; margin-top: 14px;">
             <button type="button" class="btn-outline" style="flex: 1; margin: 0;" onclick="app.closeModal('modal-candy')">취소</button>
             <button type="button" class="btn-accent" style="flex: 1; margin: 0;" onclick="app.submitCandies()">저장</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-capture" class="modal-overlay" onclick="app.closeCaptureModal()">
+    <div class="modal-content" style="max-width: 420px; width: 94%; max-height: 88vh; overflow-y: auto; text-align: left;" onclick="event.stopPropagation()">
+        <h3 style="margin-bottom: 4px;">캡처로 로스터 갱신</h3>
+        <p id="capture-guide" style="font-size: 12px; color: #666; margin-bottom: 10px; line-height: 1.5;">게임의 <b>팀 편성</b> 화면(버디 목록이 보이는 화면) 캡처를 고르면, 보이는 캐릭터와 기술 레벨을 읽어 바뀌는 항목을 보여드려요. 캡처는 이 기기 안에서만 분석하고 어디에도 올리지 않습니다. 캡처에 없는 캐릭터는 건드리지 않아요.</p>
+        <input type="file" id="capture-file-input" accept="image/*" multiple style="display: none;" onchange="app.handleCaptureFiles(this.files)">
+        <button type="button" id="capture-pick-btn" class="btn-accent" style="margin: 0 0 10px 0;" onclick="document.getElementById('capture-file-input').click()">캡처 고르기 (여러 장 가능)</button>
+        <div id="capture-status" style="font-size: 13px; color: #334155; margin-bottom: 8px; white-space: pre-line;"></div>
+        <div id="capture-result"></div>
+        <div style="display: flex; gap: 10px; margin-top: 14px;">
+            <button type="button" class="btn-outline" style="flex: 1; margin: 0;" onclick="app.closeCaptureModal()">취소</button>
+            <button type="button" id="capture-apply-btn" class="btn-accent" style="flex: 1; margin: 0; display: none;" onclick="app.applyCaptureChanges()">확인 (일괄 반영)</button>
         </div>
     </div>
 </div>
@@ -4297,6 +4312,166 @@ const app = {
             const button = document.getElementById(id);
             if (button) button.disabled = saving;
         }
+    },
+
+    // ── 캡처로 로스터 갱신 ───────────────────────────────────────────────
+    captureLevelLabel(level) {
+        const n = Number(level) || 0;
+        return n === 0 ? '미보유' : (n === 6 ? '초각성' : `${n}레벨`);
+    },
+
+    openCaptureModal() {
+        if (!this.gymData || !this.gymData.charDB) return alert('데이터를 불러오는 중입니다. 잠시 후 다시 시도하세요.');
+        this.captureRows = [];
+        this.captureBusy = false;
+        document.getElementById('capture-status').textContent = '';
+        document.getElementById('capture-result').replaceChildren();
+        document.getElementById('capture-apply-btn').style.display = 'none';
+        document.getElementById('capture-pick-btn').disabled = false;
+        document.getElementById('capture-file-input').value = '';
+        this.openModal('modal-capture');
+    },
+
+    closeCaptureModal() {
+        if (this.captureBusy) return;
+        this.closeModal('modal-capture');
+    },
+
+    loadCaptureScript() {
+        if (window.RosterCapture) return Promise.resolve();
+        if (!this.captureScriptPromise) {
+            this.captureScriptPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-1`;
+                script.onload = resolve;
+                script.onerror = () => { this.captureScriptPromise = null; reject(new Error('script')); };
+                document.head.appendChild(script);
+            });
+        }
+        return this.captureScriptPromise;
+    },
+
+    async handleCaptureFiles(fileList) {
+        const files = Array.from(fileList || []).filter(file => /^image\//.test(file.type)).slice(0, 30);
+        if (!files.length || this.captureBusy) return;
+        const status = document.getElementById('capture-status');
+        const pickBtn = document.getElementById('capture-pick-btn');
+        const charDB = this.gymData.charDB || {};
+        this.captureBusy = true;
+        pickBtn.disabled = true;
+        document.getElementById('capture-apply-btn').style.display = 'none';
+        document.getElementById('capture-result').replaceChildren();
+        try {
+            status.textContent = '인식 도구를 불러오는 중...';
+            await this.loadCaptureScript();
+            const codes = Object.keys(charDB).filter(code => /^C\d{3}$/.test(code)).sort();
+            await window.RosterCapture.prepare(codes, code => [this.charIconSrc(code), `./icons/${code}.png`], (done, total) => { status.textContent = `캐릭터 그림 준비 중... ${done}/${total}`; });
+            const found = new Map(); // code -> 가장 점수 높은 인식 결과
+            let failed = 0;
+            for (let index = 0; index < files.length; index++) {
+                status.textContent = `캡처 분석 중... ${index + 1}/${files.length}`;
+                await new Promise(resolve => setTimeout(resolve, 30));
+                const url = URL.createObjectURL(files[index]);
+                try {
+                    const image = await new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url; });
+                    const result = await window.RosterCapture.analyze(image);
+                    if (!result.cards.length) failed += 1;
+                    result.cards.forEach(card => { const prev = found.get(card.code); if (!prev || prev.score < card.score) found.set(card.code, card); });
+                } catch (_) { failed += 1; } finally { URL.revokeObjectURL(url); }
+            }
+            this.buildCaptureRows(found, failed, files.length);
+        } catch (error) {
+            console.error('캡처 분석 오류:', error);
+            status.textContent = '캡처를 분석하지 못했어요. 잠시 후 다시 시도해 주세요.';
+        } finally {
+            this.captureBusy = false;
+            pickBtn.disabled = false;
+            document.getElementById('capture-file-input').value = '';
+        }
+    },
+
+    // 인식 결과를 지금 로스터와 비교해 바뀌는 항목만 줄로 만듦
+    buildCaptureRows(found, failed, total) {
+        const charDB = this.gymData.charDB || {};
+        const rows = [];
+        let same = 0;
+        found.forEach(card => {
+            const info = charDB[card.code];
+            if (!info) return;
+            const before = Number(this.editRosterState[card.code]) || 0;
+            let after = window.RosterCapture.toRosterLevel(card.level);
+            const notes = [];
+            if (after === 6 && !info.exUnlockable) { after = 5; notes.push('초각성 표시로 보였지만 초각성 대상이 아니에요'); }
+            if (!after) notes.push('레벨 숫자를 못 읽었어요');
+            if (card.level && card.level.swirlUnsure) notes.push('초각성 여부가 애매해요');
+            const options = (card.ambiguous ? card.candidates : []).map(c => c.code).filter(code => charDB[code]);
+            if (card.ambiguous) notes.push('비슷한 캐릭터가 있어요');
+            if (after && after < before) notes.push('지금보다 낮은 레벨이에요');
+            if (after && after === before && !card.ambiguous) { same += 1; return; }
+            rows.push({ code: card.code, options: options.includes(card.code) ? options : [card.code].concat(options), before, after, notes, include: !!after && after > before });
+        });
+        rows.sort((a, b) => (b.notes.length ? 1 : 0) - (a.notes.length ? 1 : 0) || (a.code < b.code ? -1 : 1));
+        this.captureRows = rows;
+        const status = document.getElementById('capture-status');
+        const lines = [`캡처 ${total}장에서 캐릭터 ${found.size}명을 읽었어요.`];
+        if (failed) lines.push(`${failed}장은 버디 목록을 찾지 못했어요. 팀 편성 화면 캡처인지 확인해 주세요.`);
+        lines.push(rows.length ? `다음 ${rows.length}개 항목이 변경됩니다. 확인하고 틀린 곳은 고쳐 주세요.${same ? ` (그대로인 캐릭터 ${same}명)` : ''}` : (found.size ? '바뀌는 항목이 없어요.' : ''));
+        status.textContent = lines.filter(Boolean).join('\n');
+        this.renderCaptureRows();
+    },
+
+    renderCaptureRows() {
+        const box = document.getElementById('capture-result');
+        const charDB = this.gymData.charDB || {};
+        box.replaceChildren();
+        const el = (tag, css, text) => { const node = document.createElement(tag); if (css) node.style.cssText = css; if (text !== undefined) node.textContent = text; return node; };
+        this.captureRows.forEach(row => {
+            const info = charDB[row.code] || {};
+            const wrap = el('div', `border: 1px solid ${row.notes.length ? '#f59e0b' : '#e2e8f0'}; border-radius: 8px; padding: 8px; margin-bottom: 6px; background: ${row.notes.length ? '#fffbeb' : '#fff'};`);
+            const line = el('div', 'display: flex; align-items: center; gap: 8px;');
+            const check = el('input', 'width: 18px; height: 18px; margin: 0; flex-shrink: 0;');
+            check.type = 'checkbox'; check.checked = row.include;
+            check.onchange = () => { row.include = check.checked; };
+            const icon = this.createCharIcon(row.code, row.after || 0);
+            icon.style.flexShrink = '0';
+            const mid = el('div', 'flex: 1; min-width: 0;');
+            if (row.options.length > 1) {
+                const pick = el('select', 'width: 100%; margin: 0 0 4px 0; padding: 4px; font-size: 0.8rem;');
+                row.options.forEach(code => { const option = el('option', '', (charDB[code] || {}).name || code); option.value = code; option.selected = code === row.code; pick.appendChild(option); });
+                pick.onchange = () => { row.code = pick.value; row.before = Number(this.editRosterState[row.code]) || 0; this.renderCaptureRows(); };
+                mid.appendChild(pick);
+            } else {
+                mid.appendChild(el('div', 'font-weight: 700; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', info.name || row.code));
+            }
+            const change = el('div', 'display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569;');
+            change.appendChild(el('span', '', this.captureLevelLabel(row.before)));
+            change.appendChild(el('span', 'color: #94a3b8;', '→'));
+            const level = el('select', 'width: auto; margin: 0; padding: 3px 4px; font-size: 0.8rem; font-weight: 700;');
+            const levels = [1, 2, 3, 4, 5].concat(info.exUnlockable ? [6] : []);
+            if (!row.after) { const blank = el('option', '', '선택'); blank.value = '0'; level.appendChild(blank); }
+            levels.forEach(n => { const option = el('option', '', this.captureLevelLabel(n)); option.value = String(n); option.selected = n === row.after; level.appendChild(option); });
+            level.onchange = () => { row.after = Number(level.value) || 0; if (row.after) { row.include = true; check.checked = true; } };
+            change.appendChild(level);
+            mid.appendChild(change);
+            line.append(check, icon, mid);
+            wrap.appendChild(line);
+            if (row.notes.length) wrap.appendChild(el('div', 'font-size: 0.72rem; color: #b45309; margin-top: 4px;', `확인 필요: ${row.notes.join(' · ')}`));
+            box.appendChild(wrap);
+        });
+        document.getElementById('capture-apply-btn').style.display = this.captureRows.length ? '' : 'none';
+    },
+
+    async applyCaptureChanges() {
+        const charDB = this.gymData.charDB || {};
+        const picked = (this.captureRows || []).filter(row => row.include && row.after > 0 && charDB[row.code]);
+        if (!picked.length) return this.showToast('반영할 항목이 없어요. 체크된 항목을 확인해 주세요.');
+        picked.forEach(row => { this.editRosterState[row.code] = row.after === 6 && !charDB[row.code].exUnlockable ? 5 : row.after; });
+        this.rosterDraftDirty = true;
+        this.editRosterOwnerKey = this.gymCacheKey();
+        this.closeModal('modal-capture');
+        this.renderEditRosterList();
+        this.showToast(`${picked.length}개 항목을 반영했어요. 서버에 저장합니다.`);
+        await this.saveRoster();
     },
 
     // One request at a time; keep edits made while the submitted snapshot is in flight.
