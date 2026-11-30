@@ -1,0 +1,17 @@
+{
+  "seasonName": "「제5회 집결! 관동 체육관 관장」",
+  "updatedAt": "",
+  "source": "",
+  "generalNotes": [],
+  "roundRules": [],
+  "bosses": [
+    { "type": "Type_Fighting", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Electric", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Ground", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Fire", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Psychic", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Ghost", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Rock", "leader": "", "hp": "", "passives": [], "notes": "" },
+    { "type": "Type_Bug", "leader": "", "hp": "", "passives": [], "notes": "" }
+  ]
+}

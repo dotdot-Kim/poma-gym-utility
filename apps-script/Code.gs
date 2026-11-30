@@ -1,5 +1,5 @@
 /**
- * PMEX GYM APP backend v3.0.5
+ * PMEX GYM APP backend v3.0.6
  *
  * Script Properties:
  * TOKEN_SIGNING_KEY is generated automatically.
@@ -13,7 +13,7 @@
  * run setupStrategyOperationLog() in the editor once before deployment.
  */
 
-const PMEX_APP_VERSION = "3.0.5";
+const PMEX_APP_VERSION = "3.0.6";
 const PMEX_OPERATION_HEADERS = ["Operation_ID", "Actor_ID", "Gym_Code", "Payload_Hash", "Committed_At", "Result_JSON"];
 const PMEX_PENDING_ATOMIC_KEY = "PMEX_ATOMIC_PENDING";
 const PMEX_BACKUP_ROOT_FOLDER = "PMEX_GYM_APP_DATA";
@@ -325,6 +325,8 @@ function refreshPresentedAdminToken_(payload) {
 
 function assertAdminScope_(claims, requiredScope) {
   const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
+  // Admin tokens issued before member_pin/gym_name existed still carry full admin rights.
+  if ((requiredScope === "member_pin" || requiredScope === "gym_name") && scopes.indexOf("admin_pin") >= 0) return;
   if (requiredScope && scopes.indexOf(requiredScope) === -1) throw new PublicError_("ADMIN_SCOPE_INVALID", "해당 관리자 기능을 실행할 권한이 없습니다.");
 }
 
@@ -2111,6 +2113,113 @@ function previewAutomatedCleanup() {
       requireSheet_(ss, "Strategy_DB").getDataRange().getValues(), Date.now());
     return { backupReady: hasRecentBackup_(), plan: plan };
   } finally { lock.releaseLock(); }
+}
+
+// ---- Owner maintenance (run from the Apps Script editor; never reachable from the web app) ----
+// 1) Legacy plaintext PINs ("P_xxxx") -> PH1 hashes. Logins keep working with the same PIN.
+function previewLegacyPins() { return migrateLegacyPins_(true); }
+function migrateLegacyPins() { return migrateLegacyPins_(false); }
+function migrateLegacyPins_(dryRun) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error("Legacy PIN migration skipped: database is busy.");
+  try {
+    assertNoPendingAtomic_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const result = { dryRun: dryRun, gyms: [], members: [] };
+    [["Gym_List", "Admin_PIN", "admin", "GYM_Code", "gyms"], ["Member_DB", "PIN", "member", "User_ID", "members"]].forEach(function(spec) {
+      const sheet = requireSheet_(ss, spec[0]);
+      const data = sheet.getDataRange().getValues();
+      const h = headerMap_(data[0]);
+      const col = h[spec[1]];
+      if (!Number.isInteger(col)) throw new Error("Missing column " + spec[0] + "." + spec[1]);
+      const values = data.slice(1).map(function(row) { return [row[col]]; });
+      let changed = false;
+      values.forEach(function(cell, index) {
+        const stored = String(cell[0] == null ? "" : cell[0]);
+        if (!stored || isPinHash_(stored) || stored.indexOf("PH1$") === 0) return;
+        if (normalizePin_(stored).length < 1) return;
+        result[spec[4]].push(String(data[index + 1][h[spec[3]]]));
+        cell[0] = hashPin_(stored, spec[2], false);
+        changed = true;
+      });
+      if (!dryRun && changed) sheet.getRange(2, col + 1, values.length, 1).setValues(values);
+    });
+    result.gymCount = result.gyms.length;
+    result.memberCount = result.members.length;
+    console.log(JSON.stringify(result));
+    return result;
+  } finally { releaseSheetWriteLock_(lock); }
+}
+
+// 2) Remove gyms the owner picked. Members are kept and moved to GYM-0000 (무소속), like the
+// 180-day automatic cleanup. Put codes in Script Property PMEX_REMOVE_GYM_CODES (comma separated),
+// run previewListedGymRemoval() first, then removeListedGyms().
+function listedGymCodes_() {
+  const raw = String(PropertiesService.getScriptProperties().getProperty("PMEX_REMOVE_GYM_CODES") || "");
+  const codes = raw.split(/[\s,]+/).map(normalizeGymCode_).filter(function(code) { return code && code !== "GYM-0000"; });
+  if (!codes.length) throw new Error("Set Script Property PMEX_REMOVE_GYM_CODES first.");
+  return codes;
+}
+function buildListedGymRemovalPlan_(gymData, memberData, strategyData, codes) {
+  const wanted = Object.create(null);
+  codes.forEach(function(code) { wanted[code] = true; });
+  const gh = cleanupHeaders_(gymData, PMEX_HEADERS.Gym_List, "Gym_List");
+  const mh = cleanupHeaders_(memberData, PMEX_HEADERS.Member_DB, "Member_DB");
+  const sh = cleanupHeaders_(strategyData, PMEX_HEADERS.Strategy_DB, "Strategy_DB");
+  const plan = { gymCodes: [], gymNames: [], gymRows: [], strategyRows: [], membersToDetach: [], notFound: [] };
+  for (let i = 1; i < gymData.length; i++) {
+    const code = normalizeGymCode_(gymData[i][gh.GYM_Code]);
+    if (!wanted[code]) continue;
+    plan.gymCodes.push(code);
+    plan.gymNames.push(stripPrefix_(gymData[i][gh.GYM_Name], "N_"));
+    plan.gymRows.push(i + 1);
+  }
+  codes.forEach(function(code) { if (plan.gymCodes.indexOf(code) < 0) plan.notFound.push(code); });
+  for (let i = 1; i < memberData.length; i++) {
+    if (wanted[normalizeGymCode_(memberData[i][mh.GYM_Code])]) {
+      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), name: stripPrefix_(memberData[i][mh.Name], "N_"), rowIndex: i + 1 });
+    }
+  }
+  for (let i = 1; i < strategyData.length; i++) {
+    if (wanted[normalizeGymCode_(strategyData[i][sh.GYM_Code])]) plan.strategyRows.push(i + 1);
+  }
+  return plan;
+}
+function previewListedGymRemoval() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const plan = buildListedGymRemovalPlan_(
+    requireSheet_(ss, "Gym_List").getDataRange().getValues(),
+    requireSheet_(ss, "Member_DB").getDataRange().getValues(),
+    requireSheet_(ss, "Strategy_DB").getDataRange().getValues(), listedGymCodes_());
+  console.log(JSON.stringify(plan));
+  return plan;
+}
+function removeListedGyms() {
+  const codes = listedGymCodes_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error("Gym removal skipped: database is busy.");
+  try {
+    assertNoPendingAtomic_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const gymSheet = requireSheet_(ss, "Gym_List");
+    const memberSheet = requireSheet_(ss, "Member_DB");
+    const strategySheet = requireSheet_(ss, "Strategy_DB");
+    const memberData = memberSheet.getDataRange().getValues();
+    const mh = headerMap_(memberData[0]);
+    const plan = buildListedGymRemovalPlan_(gymSheet.getDataRange().getValues(), memberData, strategySheet.getDataRange().getValues(), codes);
+    const now = new Date().toISOString();
+    writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
+    writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return now; });
+    plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
+    plan.strategyRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { strategySheet.deleteRow(row); });
+    plan.gymRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { gymSheet.deleteRow(row); });
+    plan.gymCodes.forEach(function(code) { bumpAuthVersion_("GYM_ADMIN", code); bumpGymDataVersion_(code); });
+    if (plan.membersToDetach.length) bumpGymDataVersion_("GYM-0000");
+    PropertiesService.getScriptProperties().deleteProperty("PMEX_REMOVE_GYM_CODES");
+    const result = { removedGyms: plan.gymCodes.length, detachedMembers: plan.membersToDetach.length, notFound: plan.notFound };
+    console.log(JSON.stringify(result));
+    return result;
+  } finally { releaseSheetWriteLock_(lock); }
 }
 
 function cleanupTimestamp_(value) {
