@@ -1,5 +1,5 @@
 /**
- * PMEX GYM APP backend v3.0.7
+ * PMEX GYM APP backend v3.0.8
  *
  * Script Properties:
  * TOKEN_SIGNING_KEY is generated automatically.
@@ -13,7 +13,7 @@
  * run setupStrategyOperationLog() in the editor once before deployment.
  */
 
-const PMEX_APP_VERSION = "3.0.7";
+const PMEX_APP_VERSION = "3.0.8";
 const PMEX_OPERATION_HEADERS = ["Operation_ID", "Actor_ID", "Gym_Code", "Payload_Hash", "Committed_At", "Result_JSON"];
 const PMEX_PENDING_ATOMIC_KEY = "PMEX_ATOMIC_PENDING";
 const PMEX_BACKUP_ROOT_FOLDER = "PMEX_GYM_APP_DATA";
@@ -631,6 +631,8 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
   if (!gymInfo && gymCode !== "GYM-0000") throw new PublicError_("GYM_NOT_FOUND", "존재하지 않거나 삭제된 체육관입니다.", { gymNotFound: true });
   const members = [];
   let currentUser = null;
+  const tierByCode = tierListByCode_(tierList || getTierListCached_());
+  const specTierCutoffs = getSpecTierCutoffs_(member.data, member.headers, tierByCode);
   for (let i = 1; i < member.data.length; i++) {
     const row = member.data[i];
     const rowGym = normalizeGymCode_(row[member.headers.GYM_Code]);
@@ -638,6 +640,7 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
     const isMe = userId === member.userId;
     if (rowGym !== gymCode || (gymCode === "GYM-0000" && !isMe)) continue;
     const publicMember = memberRowToPublic_(row, member.headers);
+    publicMember.tier = tierFromSpecScore_(calculateRosterScore_(publicMember.roster, tierByCode), specTierCutoffs);
     members.push(publicMember);
     if (isMe) currentUser = publicMember;
   }
@@ -651,7 +654,8 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
     gymMembers: members,
     dataVersion: dataVersion,
     tierVersion: tierVersion,
-    tierList: tierList
+    tierList: tierList,
+    specTierCutoffs: specTierCutoffs
   };
 }
 
@@ -1177,19 +1181,99 @@ function invalidateTierCache_() {
 }
 function updateTierCache() { return invalidateTierCache_(); }
 
-function calculateRosterTier_(roster, tierList) {
+// Spec tiers are relative: rank every user's spec score and cut by percentile.
+// Top 5% Master, to 20% Hyper, to 50% Super, to 90% Regular, bottom 10% Beginner.
+const PMEX_SPEC_TIER_RATIOS = Object.freeze([["Master", 0.05], ["Hyper", 0.20], ["Super", 0.50], ["Regular", 0.90]]);
+const PMEX_SPEC_CUTOFF_CACHE_SECONDS = 600;
+
+function tierListByCode_(tierList) {
   const byCode = {};
-  tierList.forEach(function(item) { byCode[item.charCode] = item; });
+  (tierList || []).forEach(function(item) { byCode[item.charCode] = item; });
+  return byCode;
+}
+
+function calculateRosterScore_(roster, byCode) {
   let total = 0;
-  Object.keys(roster).forEach(function(code) {
+  Object.keys(roster || {}).forEach(function(code) {
     const item = byCode[code];
     if (item) total += Number(item.finalScore || 0) * rosterMultiplier_(item, roster[code]);
   });
-  if (total >= 2150) return "Master";
-  if (total >= 1500) return "Hyper";
-  if (total >= 700) return "Super";
-  if (total >= 100) return "Regular";
+  return total;
+}
+
+function computeSpecTierCutoffs_(memberData, headers, byCode) {
+  const scores = [];
+  for (let i = 1; i < memberData.length; i++) {
+    const row = memberData[i];
+    if (!String(row[headers.User_ID] || "").trim()) continue;
+    const score = calculateRosterScore_(sanitizeStoredRoster_(row[headers.Roster_JSON]), byCode);
+    if (score > 0) scores.push(score);
+  }
+  scores.sort(function(a, b) { return b - a; });
+  const cutoffs = { total: scores.length };
+  PMEX_SPEC_TIER_RATIOS.forEach(function(pair) {
+    if (!scores.length) { cutoffs[pair[0]] = null; return; }
+    const index = Math.min(scores.length - 1, Math.max(1, Math.ceil(scores.length * pair[1])) - 1);
+    cutoffs[pair[0]] = Math.round(scores[index] * 1000) / 1000;
+  });
+  return cutoffs;
+}
+
+function getSpecTierCutoffs_(memberData, headers, byCode) {
+  const cache = CacheService.getScriptCache();
+  const key = "PMEX_SPEC_CUTOFFS_" + getTierVersion_();
+  const cached = cache.get(key);
+  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+  if (!memberData) {
+    memberData = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Member_DB").getDataRange().getValues();
+    headers = headerMap_(memberData[0]);
+  }
+  const cutoffs = computeSpecTierCutoffs_(memberData, headers, byCode || tierListByCode_(getTierListCached_()));
+  try { cache.put(key, JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+  return cutoffs;
+}
+
+function tierFromSpecScore_(score, cutoffs) {
+  if (!(score > 0) || !cutoffs) return "Beginner";
+  for (let i = 0; i < PMEX_SPEC_TIER_RATIOS.length; i++) {
+    const tier = PMEX_SPEC_TIER_RATIOS[i][0];
+    if (cutoffs[tier] !== null && cutoffs[tier] !== undefined && score >= cutoffs[tier] - 1e-6) return tier;
+  }
   return "Beginner";
+}
+
+function calculateRosterTier_(roster, tierList, cutoffs) {
+  const byCode = tierListByCode_(tierList);
+  return tierFromSpecScore_(calculateRosterScore_(roster, byCode), cutoffs || getSpecTierCutoffs_(null, null, byCode));
+}
+
+// Rewrites Member_DB.Tier for every user from the current percentile cutoffs.
+function refreshAllMemberTiers() {
+  return withSheetWriteLock_(function(flush) {
+    const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Member_DB");
+    const data = sheet.getDataRange().getValues();
+    const h = headerMap_(data[0]);
+    const byCode = tierListByCode_(getTierListCached_());
+    const cutoffs = computeSpecTierCutoffs_(data, h, byCode);
+    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+    const output = [];
+    const gyms = {};
+    let changed = 0;
+    for (let i = 1; i < data.length; i++) {
+      const old = String(data[i][h.Tier] || "");
+      const userId = String(data[i][h.User_ID] || "").trim();
+      const next = userId ? tierFromSpecScore_(calculateRosterScore_(sanitizeStoredRoster_(data[i][h.Roster_JSON]), byCode), cutoffs) : old;
+      if (next !== old) { changed += 1; gyms[normalizeGymCode_(data[i][h.GYM_Code])] = true; }
+      output.push([next]);
+    }
+    if (changed) {
+      sheet.getRange(2, h.Tier + 1, output.length, 1).setValues(output);
+      flush();
+      Object.keys(gyms).forEach(function(gymCode) { if (gymCode) bumpGymDataVersion_(gymCode); });
+    }
+    console.log("Spec tier refresh: " + changed + " changed, cutoffs " + JSON.stringify(cutoffs));
+    return { changed: changed, cutoffs: cutoffs };
+  });
 }
 
 function rosterMultiplier_(item, level) {
@@ -2357,6 +2441,7 @@ function writeCleanupMemberColumn_(sheet, rows, column, valueFor) {
 }
 
 function syncDailyVoteTiers() {
+  refreshAllMemberTiers();
   return withSheetWriteLock_(function(flush) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const memberSheet = requireSheet_(ss, "Member_DB");
