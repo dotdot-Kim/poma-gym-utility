@@ -2562,7 +2562,7 @@ const app = {
             charDB[char.charCode] = {
                 name: char.name, nameKr: char.name, type: char.type,
                 valueScore: char.finalScore, exUnlockable: !!char.exUnlockable,
-                isEX: !!char.exUnlockable, tag: char.tag || '', exZone: !!char.exZone
+                isEX: !!char.exUnlockable, tag: char.tag || '', exZone: !!char.exZone, exZoneType: char.exZoneType || ''
             };
         });
         return charDB;
@@ -3402,6 +3402,18 @@ const app = {
             this.renderRosterList();
             this.renderTypeAccordions();
         }
+    },
+
+    // 멤버 탭 아이콘: 지금 타입 필터와 EX존 타입이 다르면 EX존 표시를 뺌
+    createRosterCharIcon(charCode, level) {
+        const icon = this.createCharIcon(charCode, level);
+        const info = this.gymData && this.gymData.charDB && this.gymData.charDB[charCode];
+        if (info && info.exZone && !this.exZoneActive(info, this.rosterExZoneTypes)) {
+            icon.classList.remove('exzone-frame');
+            const tag = icon.querySelector('img.exzone-tag');
+            if (tag) tag.remove();
+        }
+        return icon;
     },
 
     // 캐릭터 아이콘 생성 로직 (1~5: 레벨 뱃지, 6: 초각성 EX 뱃지)
@@ -4430,9 +4442,15 @@ const app = {
     },
 
     // 정렬: 검색한 캐릭터 → (타입 하나로 거를 때만) 그 타입의 EX존 → 초각성 → 밸류 점수 높은 순
-    sortRosterChars(chars, pinnedCode, exZoneFirst = false) {
+    // EX존이 지금 타입 필터에 해당하는지. EX존 타입이 캐릭터 타입과 다른 경우(예: 땅타입인데 불꽃 EX존)는 EX존 타입 기준.
+    exZoneActive(charInfo, types) {
+        if (!charInfo || !charInfo.exZone) return false;
+        return !types || !types.length || types.includes(charInfo.exZoneType || charInfo.type);
+    },
+
+    sortRosterChars(chars, pinnedCode, exZoneFirst = false, exZoneTypes = null) {
         const charDB = (this.gymData && this.gymData.charDB) || {};
-        const weight = c => (c.code === pinnedCode ? 4 : 0) + (exZoneFirst && charDB[c.code] && charDB[c.code].exZone ? 2 : 0) + (exZoneFirst && c.level === 6 ? 1 : 0);
+        const weight = c => (c.code === pinnedCode ? 4 : 0) + (exZoneFirst && this.exZoneActive(charDB[c.code], exZoneTypes) ? 2 : 0) + (exZoneFirst && c.level === 6 ? 1 : 0);
         const score = c => (charDB[c.code]?.valueScore || 0) * this.getMultiplier(charDB[c.code], c.level);
         return chars.sort((a, b) => (weight(b) - weight(a)) || (score(b) - score(a)));
     },
@@ -4462,6 +4480,8 @@ const app = {
         if (filterVal === 'battle' && this.battleConfig && this.battleConfig.types) targetTypes = this.battleConfig.types;
         else if (filterVal !== 'all') targetTypes = [filterVal];
 
+        this.rosterExZoneTypes = targetTypes;
+
         // 필터를 건 상태의 티어 뱃지: 실제 티어가 아니라, 그 필터 기준 전체 유저 중 상위 몇 %인지로 표시
         const allCuts = this.gymData.specTierCutoffs || null;
         const filterCuts = !allCuts || filterVal === 'all' ? null
@@ -4489,7 +4509,8 @@ const app = {
                 totalScore += finalCharScore;
                 if (filterVal !== 'all' && targetTypes.includes(charInfo.type)) filterTypeScore += finalCharScore;
                 if (search.code && c.code === search.code) searchHit = c;
-                const typeOk = filterVal === 'all' || targetTypes.includes(charInfo.type) || (search.code && c.code === search.code);
+                const typeOk = filterVal === 'all' || targetTypes.includes(charInfo.type) || (search.code && c.code === search.code)
+                    || (exOnly && this.exZoneActive(charInfo, targetTypes)); // EX존 체크 시: 타입은 달라도 EX존이 이 타입이면 포함
                 if (typeOk && c.level >= levelMin) {
                     filteredChars.push(c);
                     dynamicScore += finalCharScore;
@@ -4505,7 +4526,7 @@ const app = {
                 tier: filterCuts && filterCuts.total > 0 ? this.getTierByScore(filterTypeScore, filterCuts) : (filterVal === 'all' ? this.getTierByScore(totalScore) : (member.tier || this.getTierByScore(totalScore))),
                 score: dynamicScore.toFixed(1),
                 searchHit,
-                chars: this.sortRosterChars(filteredChars, search.code, filterVal !== 'all' && filterVal !== 'battle')
+                chars: this.sortRosterChars(filteredChars, search.code, filterVal !== 'all' && filterVal !== 'battle', targetTypes)
             };
         });
 
@@ -4515,7 +4536,7 @@ const app = {
             if (summary) summary.textContent = `「${charDB[search.code].name}」${levelMin ? (levelMin === 6 ? ' 초각성' : ` ${levelMin}레벨 이상`) : ''} 보유 멤버: ${visibleMembers.length}명`;
         } else if (exOnly) {
             // EX존 체크: 지금 필터 안에서 EX존 캐릭터를 가진 멤버만, 그 멤버의 해당 캐릭터는 전부 표시
-            visibleMembers = processedMembers.filter(m => m.chars.some(c => charDB[c.code] && charDB[c.code].exZone));
+            visibleMembers = processedMembers.filter(m => m.chars.some(c => this.exZoneActive(charDB[c.code], targetTypes)));
             if (summary) summary.textContent = `EX존 캐릭터 보유 멤버: ${visibleMembers.length}명`;
         } else if (search.raw && summary) {
             summary.textContent = search.candidates ? `이름이 겹치는 캐릭터가 ${search.candidates}개예요. 목록에서 골라 주세요.` : '찾는 캐릭터가 없어요.';
@@ -4558,7 +4579,7 @@ const app = {
             const rightDiv = document.createElement('div');
             rightDiv.className = 'roster-right';
             if (member.chars.length > 0) {
-                member.chars.slice(0, this.ROSTER_ROW_ICON_LIMIT).forEach(c => rightDiv.appendChild(this.createCharIcon(c.code, c.level)));
+                member.chars.slice(0, this.ROSTER_ROW_ICON_LIMIT).forEach(c => rightDiv.appendChild(this.createRosterCharIcon(c.code, c.level)));
                 const rest = member.chars.length - this.ROSTER_ROW_ICON_LIMIT;
                 if (rest > 0) {
                     const more = document.createElement('span');
@@ -4620,7 +4641,7 @@ const app = {
         const grid = document.getElementById('detail-chars-grid');
         grid.innerHTML = '';
         const frag = document.createDocumentFragment();
-        charsArray.forEach(c => { frag.appendChild(this.createCharIcon(c.code, c.level)); });
+        charsArray.forEach(c => { frag.appendChild(this.createRosterCharIcon(c.code, c.level)); });
         grid.appendChild(frag);
         this.openModal('modal-user-detail');
     },
