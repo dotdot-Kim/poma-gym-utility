@@ -1434,6 +1434,7 @@
             </div>
 
             <div style="display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0;">
+                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="보스 패시브·라운드 룰·HP">📖 시즌 정보</button>
                 <button id="btn-refresh-strategy" class="btn-refresh-strategy" style="padding: 6px; height: 30px; width: 30px; display: flex; align-items: center; margin-top: 6px; justify-content: center;" onclick="app.loadStrategyData(true)" title="전략 데이터 새로고침">
                     <img id="refresh-icon" src="./icons/badges/refresh.png" style="width: 30px; height: 30px; display: block; object-fit: contain;" alt="새로고침">
                 </button>
@@ -1675,8 +1676,8 @@
         <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
             <button class="btn-accent" style="padding: 12px;" onclick="app.openNoticeEditorFromMenu()">📢 공지사항 작성 / 수정</button>
             
-            <button class="btn-outline" style="padding: 12px; opacity: 0.5;" onclick="alert('다음 단계에서 추가될 기능입니다.')">✏️ 체육관 이름 변경 (준비중)</button>
-            <button class="btn-outline" style="padding: 12px; opacity: 0.5;" onclick="alert('다음 단계에서 추가될 기능입니다.')">🔑 유저 PIN 초기화 (준비중)</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openRenameGymModal()">✏️ 체육관 이름 변경</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openMemberPinResetModal()">🔑 유저 PIN 초기화</button>
             <button class="btn-outline" style="padding: 12px;" onclick="app.openAdminPinModal()">🛡️ 관리자 PIN 변경</button>
             <button class="btn-outline" style="padding: 12px;" onclick="app.reissueGymCode()">🔄 체육관 코드 재발급</button>
             <button type="button" class="btn-outline" style="padding: 12px; color: #e74c3c; border-color: #e74c3c;" onclick="app.openKickMemberModal()">🚫 멤버 강퇴 관리</button>
@@ -1815,6 +1816,29 @@
         <div style="display: flex; gap: 10px;">
             <button class="btn-cancel" onclick="app.closeModal('modal-admin-pin')" style="flex: 1;">취소</button>
             <button type="button" class="btn-primary" onclick="app.submitChangeAdminPin()" style="flex: 1;">변경 완료</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-rename-gym" class="modal-overlay hidden"> <div class="modal-content">
+        <h3>✏️ 체육관 이름 변경</h3>
+        <p style="font-size: 0.9em; color: #666; margin-bottom: 15px;">새 체육관 이름을 입력해 주세요. (1~12자)</p>
+        <input type="text" id="rename-gym-input" maxlength="12" autocomplete="off" placeholder="새 체육관 이름" style="width: 100%; margin-bottom: 20px;">
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn-cancel" onclick="app.closeModal('modal-rename-gym')" style="flex: 1;">취소</button>
+            <button type="button" class="btn-primary" onclick="app.submitRenameGym()" style="flex: 1;">변경 완료</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-member-pin-reset" class="modal-overlay hidden"> <div class="modal-content">
+        <h3>🔑 유저 PIN 초기화</h3>
+        <p style="font-size: 0.9em; color: #666; margin-bottom: 15px; word-break: keep-all;">PIN을 잊은 멤버를 고르고 새 PIN을 정해 주세요.<br>해당 멤버는 모든 기기에서 로그아웃되고, 새 PIN으로 다시 로그인해야 합니다.</p>
+        <select id="member-pin-reset-select" class="input-field" style="margin-bottom: 12px; width: 100%; text-align: center;"></select>
+        <input type="text" id="member-pin-reset-input" maxlength="16" autocomplete="off" placeholder="새 PIN (4자리 이상)" style="width: 100%; margin-bottom: 20px;">
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn-cancel" onclick="app.closeModal('modal-member-pin-reset')" style="flex: 1;">취소</button>
+            <button type="button" class="btn-primary" onclick="app.submitMemberPinReset()" style="flex: 1;">초기화</button>
         </div>
     </div>
 </div>
@@ -2022,6 +2046,17 @@
 </div>
 
 
+<div id="modal-season-info" class="modal-overlay" onclick="app.closeModal('modal-season-info')">
+    <div class="modal-content" style="max-width: 440px; width: 92%; max-height: 85vh; overflow-y: auto; padding: 18px; background: #1e293b; color: white; text-align: left;" onclick="event.stopPropagation()">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 2px solid #334155; padding-bottom: 10px;">
+            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">📖 시즌 정보</h3>
+            <button type="button" style="background:#ef4444; color:white; width: 26px; height: 26px; border:none; border-radius:4px; font-weight:bold; cursor:pointer; padding:0; margin:0;" onclick="app.closeModal('modal-season-info')">✕</button>
+        </div>
+        <div id="season-info-body" style="display: flex; flex-direction: column; gap: 10px; font-size: 0.85rem;"></div>
+        <button type="button" class="btn-outline" style="width: 100%; margin-top: 16px; border-color: #475569; color: #cbd5e1;" onclick="app.closeModal('modal-season-info')">닫기</button>
+    </div>
+</div>
+
 <div id="modal-score-history" class="modal-overlay" onclick="app.closeModal('modal-score-history')">
     <div class="modal-content" style="max-width: 400px; padding: 20px; background: #1e293b; color: white;" onclick="event.stopPropagation()">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 2px solid #334155; padding-bottom: 10px;">
@@ -2062,7 +2097,7 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbwfpt4ZEV2F_qyiEi8mc3U2D2GC2Wfvv3Y5YQDIpNnUnb8VFxDPG-4wZrVKD8ngS9fDwQ/exec";
-const APP_VERSION = "3.0.5";
+const APP_VERSION = "3.0.6";
 const CHAR_FALLBACK_ICON = "icons/C000.png";
 
 // Ordinary cache/auth failures retain this page's values; operation receipts must be durable.
@@ -2145,7 +2180,8 @@ const app = {
         'createGym', 'registerMember', 'submitVote', 'updateRoster', 'updateProfile',
         'resetPin', 'leaveGym', 'transferGym', 'deleteMember', 'kickMember',
         'reissueGymCode', 'submitOpinion', 'deleteOpinion', 'updateNotice',
-        'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets'
+        'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets',
+        'adminResetMemberPin', 'renameGym'
     ]),
 
     // 얇아진 스티키 바에서 필터창 열고 닫기
@@ -4650,6 +4686,71 @@ const app = {
     // [수정] 관리자 PIN 변경 기능 (현재 PIN 확인 생략)
     // ==========================================
 
+    openRenameGymModal() {
+        this.closeModal('modal-admin-menu');
+        setTimeout(() => {
+            const input = document.getElementById('rename-gym-input');
+            if (input) input.value = (this.gymData && this.gymData.gymName) || (this.session && this.session.gymName) || '';
+            this.openModal('modal-rename-gym');
+        }, 100);
+    },
+
+    async submitRenameGym() {
+        const input = document.getElementById('rename-gym-input');
+        const gymName = input ? input.value.trim() : '';
+        if (!gymName || gymName.length > 12) { alert("체육관 이름은 1~12자로 입력해 주세요."); return; }
+        const res = await this.api('renameGym', { gymName });
+        if (!res) return;
+        const name = res.gymName || gymName;
+        if (res.dataVersion !== undefined) this.dataVersion = null;
+        if (this.gymData) this.gymData.gymName = name;
+        if (this.session) {
+            this.session.gymName = name;
+            pmexStorage.setItem('pmex_session', JSON.stringify(this.session));
+        }
+        const nameEl = document.getElementById('home-gym-name');
+        if (nameEl) nameEl.innerText = name;
+        alert("✏️ 체육관 이름이 변경되었습니다.");
+        this.closeModal('modal-rename-gym');
+    },
+
+    openMemberPinResetModal() {
+        this.closeModal('modal-admin-menu');
+        setTimeout(() => {
+            const selectEl = document.getElementById('member-pin-reset-select');
+            const input = document.getElementById('member-pin-reset-input');
+            if (input) input.value = '';
+            if (!selectEl) return;
+            selectEl.innerHTML = '<option value="">PIN을 초기화할 멤버를 선택하세요</option>';
+            const members = (this.gymData && (this.gymData.gymMembers || this.gymData.members)) || [];
+            members.forEach(m => {
+                if (!m || !m.userId) return;
+                const option = document.createElement('option');
+                option.value = m.userId;
+                option.textContent = m.name || m.userId;
+                selectEl.appendChild(option);
+            });
+            if (selectEl.options.length <= 1) { alert("체육관 멤버 정보를 불러오지 못했습니다."); return; }
+            this.openModal('modal-member-pin-reset');
+        }, 100);
+    },
+
+    async submitMemberPinReset() {
+        const selectEl = document.getElementById('member-pin-reset-select');
+        const input = document.getElementById('member-pin-reset-input');
+        const targetUserId = selectEl ? selectEl.value : '';
+        const newPin = input ? input.value.trim() : '';
+        if (!targetUserId) { alert("PIN을 초기화할 멤버를 선택해 주세요."); return; }
+        if (newPin.length < 4 || newPin.length > 16 || /[\s<>"'`]/.test(newPin)) { alert("새 PIN은 공백 없이 4~16자로 입력해 주세요."); return; }
+        const option = selectEl.options[selectEl.selectedIndex];
+        const targetName = option ? option.textContent : '선택한 멤버';
+        if (!confirm(`[${targetName}] 멤버의 PIN을 새 PIN으로 바꿀까요?\n해당 멤버는 모든 기기에서 로그아웃됩니다.`)) return;
+        const res = await this.api('adminResetMemberPin', { targetUserId, newPin });
+        if (!res) return;
+        alert(`🔑 [${targetName}] 멤버의 PIN이 초기화되었습니다.\n새 PIN을 멤버에게 직접 전달해 주세요.`);
+        this.closeModal('modal-member-pin-reset');
+    },
+
     openAdminPinModal() {
         // 1. 기존 모달 닫기
         this.closeModal('modal-admin-menu');
@@ -7005,6 +7106,91 @@ const app = {
         await this.syncOrderToServer(payload);
     },
 
+    // 📖 시즌 정보: season_info.json (보스 패시브·라운드 룰·HP). 서버를 거치지 않는 정적 파일입니다.
+    seasonInfoCache: null,
+    async openSeasonInfoModal() {
+        const body = document.getElementById('season-info-body');
+        if (!body) return;
+        body.innerHTML = '<div style="text-align:center; padding: 20px; color:#94a3b8;">불러오는 중...</div>';
+        this.openModal('modal-season-info');
+        try {
+            if (!this.seasonInfoCache) {
+                const response = await fetch(`./season_info.json?v=${encodeURIComponent(APP_VERSION)}&t=${Math.floor(Date.now() / 600000)}`);
+                if (!response.ok) throw new Error('season_info.json 로드 실패');
+                this.seasonInfoCache = await response.json();
+            }
+            this.renderSeasonInfo(body, this.seasonInfoCache);
+        } catch (error) {
+            console.error('시즌 정보 로드 오류:', error);
+            body.innerHTML = '<div style="text-align:center; padding: 20px; color:#ef4444;">시즌 정보를 불러오지 못했습니다.</div>';
+        }
+    },
+
+    renderSeasonInfo(body, raw) {
+        const info = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+        const text = (value, max = 300) => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').slice(0, max).trim();
+        const list = value => Array.isArray(value) ? value.slice(0, 50) : [];
+        const el = (tag, css, content) => { const node = document.createElement(tag); if (css) node.style.cssText = css; if (content !== undefined) node.textContent = content; return node; };
+        const typeNameMap = { Normal:"노말", Fire:"불꽃", Water:"물", Grass:"풀", Electric:"전기", Ice:"얼음", Fighting:"격투", Poison:"독", Ground:"땅", Flying:"비행", Psychic:"에스퍼", Bug:"벌레", Rock:"바위", Ghost:"고스트", Dragon:"드래곤", Dark:"악", Steel:"강철", Fairy:"페어리" };
+        const config = this.battleConfig || {};
+        const seasonTypes = Array.isArray(config.types) ? config.types : [];
+        body.replaceChildren();
+
+        const head = el('div', 'background:#0f172a; border-radius:8px; padding:10px 12px;');
+        head.appendChild(el('div', 'font-weight:800; color:#f8fafc; font-size:0.95rem;', text(config.seasonName || info.seasonName || '체육관 배틀', 80)));
+        if (config.startDate && config.endDate) head.appendChild(el('div', 'color:#94a3b8; font-size:0.75rem; margin-top:2px;', `📅 ${config.startDate.replace(/-/g, '.')} ~ ${config.endDate.replace(/-/g, '.')}`));
+        if (info.updatedAt) head.appendChild(el('div', 'color:#64748b; font-size:0.7rem; margin-top:2px;', `정보 갱신: ${text(info.updatedAt, 30)}`));
+        body.appendChild(head);
+
+        const section = title => { const box = el('div', 'background:#334155; border-radius:8px; padding:10px 12px;'); box.appendChild(el('div', 'font-weight:800; color:#fbbf24; margin-bottom:6px;', title)); body.appendChild(box); return box; };
+        const bullets = (box, items) => items.forEach(item => { const t = text(item); if (t) box.appendChild(el('div', 'color:#e2e8f0; line-height:1.5; padding-left:10px; text-indent:-10px; white-space:pre-wrap; word-break:keep-all;', `• ${t}`)); });
+        let hasContent = false;
+
+        const general = list(info.generalNotes).filter(item => text(item));
+        if (general.length) { bullets(section('📌 공통 안내'), general); hasContent = true; }
+
+        const rules = list(info.roundRules).filter(rule => rule && (text(rule.text) || text(rule.hp)));
+        if (rules.length) {
+            const box = section('🎯 라운드 특수 룰 · HP');
+            rules.forEach(rule => {
+                const row = el('div', 'border-top:1px solid #475569; padding:6px 0;');
+                row.appendChild(el('div', 'font-weight:700; color:#f8fafc;', text(rule.label || '라운드', 40)));
+                if (text(rule.hp)) row.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `❤️ HP: ${text(rule.hp, 80)}`));
+                if (text(rule.text)) row.appendChild(el('div', 'color:#e2e8f0; line-height:1.5; white-space:pre-wrap;', text(rule.text, 500)));
+                box.appendChild(row);
+            });
+            hasContent = true;
+        }
+
+        const bosses = list(info.bosses).filter(boss => boss && typeof boss === 'object');
+        const bossByType = {};
+        bosses.forEach(boss => { if (boss.type) bossByType[boss.type] = boss; });
+        const order = seasonTypes.length ? seasonTypes : bosses.map(boss => boss.type).filter(Boolean);
+        const bossRows = order.map((typeKey, idx) => ({ typeKey, idx, boss: bossByType[typeKey] })).filter(item => item.boss && (text(item.boss.leader) || text(item.boss.hp) || list(item.boss.passives).some(p => text(p)) || text(item.boss.notes)));
+        if (bossRows.length) {
+            const box = section('👑 관장별 보스 패시브');
+            bossRows.forEach(({ typeKey, idx, boss }) => {
+                const row = el('div', 'display:flex; gap:10px; border-top:1px solid #475569; padding:8px 0;');
+                const img = el('img', 'width:44px; height:44px; border-radius:50%; object-fit:cover; background:#1e293b; flex-shrink:0;');
+                img.src = `./battle/portraits/${(idx % 8) + 1}.webp`; img.alt = '';
+                img.onerror = () => { img.style.visibility = 'hidden'; };
+                const col = el('div', 'flex:1; min-width:0;');
+                const cleanType = String(typeKey).replace('Type_', '');
+                const title = [typeNameMap[cleanType] ? `${typeNameMap[cleanType]} 약점` : cleanType, text(boss.leader, 30)].filter(Boolean).join(' · ');
+                col.appendChild(el('div', 'font-weight:700; color:#f8fafc;', title));
+                if (text(boss.hp)) col.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `❤️ HP: ${text(boss.hp, 80)}`));
+                bullets(col, list(boss.passives));
+                if (text(boss.notes)) col.appendChild(el('div', 'color:#94a3b8; font-size:0.78rem; margin-top:2px; white-space:pre-wrap;', text(boss.notes, 500)));
+                row.append(img, col);
+                box.appendChild(row);
+            });
+            hasContent = true;
+        }
+
+        if (!hasContent) body.appendChild(el('div', 'text-align:center; padding:18px; color:#94a3b8; line-height:1.6; white-space:pre-line;', '아직 이번 시즌의 보스 패시브·라운드 룰이 등록되지 않았어요.\n공지가 나오면 업데이트됩니다.'));
+        if (text(info.source)) body.appendChild(el('div', 'color:#64748b; font-size:0.7rem; text-align:right;', `출처: ${text(info.source, 100)}`));
+    },
+
     sanitizeScoreHistory(raw) {
         const ranks = ["1", "8", "20", "50", "80", "100", "200", "500"];
         return (Array.isArray(raw) ? raw : []).slice(0, 100).map((event, index) => {
@@ -7012,7 +7198,8 @@ const app = {
             const scores = {};
             ranks.forEach(rank => {
                 const value = Number(event.scores && event.scores[rank]);
-                scores[rank] = Number.isFinite(value) ? Math.min(1e12, Math.max(0, Math.round(value))) : 0;
+                // 비어 있거나 0인 순위는 '미확인'으로 표시합니다.
+                scores[rank] = Number.isFinite(value) && value > 0 ? Math.min(1e12, Math.round(value)) : 0;
             });
             return {
                 id: String(event.id || `EVENT_${index + 1}`).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
@@ -7095,6 +7282,10 @@ const app = {
                 }
             } else if (!prevEvent) {
                 diffText = '(이전 데이터 없음)';
+            } else if (!(currentScore > 0)) {
+                diffText = '';
+            } else {
+                diffText = '(이전 회차 미확인)';
             }
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;background:#334155;padding:10px 15px;border-radius:8px';
@@ -7105,7 +7296,8 @@ const app = {
             rankEl.textContent = `${rank}위`;
             const scoreEl = document.createElement('div');
             scoreEl.style.cssText = 'color:#f8fafc;font-weight:bold;font-size:1.05rem;letter-spacing:.5px';
-            scoreEl.textContent = currentScore.toLocaleString();
+            scoreEl.textContent = currentScore > 0 ? currentScore.toLocaleString() : '미확인';
+            if (!(currentScore > 0)) { scoreEl.style.color = '#94a3b8'; scoreEl.style.fontWeight = 'normal'; }
             const diffEl = document.createElement('span');
             diffEl.style.cssText = `color:${diffColor};font-size:.85rem;font-weight:bold`;
             diffEl.textContent = diffText;

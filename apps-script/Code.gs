@@ -1,5 +1,5 @@
 /**
- * PMEX GYM APP backend v3.0.5
+ * PMEX GYM APP backend v3.0.6
  *
  * Script Properties:
  * TOKEN_SIGNING_KEY is generated automatically.
@@ -13,7 +13,7 @@
  * run setupStrategyOperationLog() in the editor once before deployment.
  */
 
-const PMEX_APP_VERSION = "3.0.5";
+const PMEX_APP_VERSION = "3.0.6";
 const PMEX_OPERATION_HEADERS = ["Operation_ID", "Actor_ID", "Gym_Code", "Payload_Hash", "Committed_At", "Result_JSON"];
 const PMEX_PENDING_ATOMIC_KEY = "PMEX_ATOMIC_PENDING";
 const PMEX_BACKUP_ROOT_FOLDER = "PMEX_GYM_APP_DATA";
@@ -102,7 +102,7 @@ const PMEX_DEBUFF_KEYS = Object.freeze({
   breaks: ["phys", "spec", "sync"]
 });
 
-const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion"]);
+const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion", "member_pin", "gym_name"]);
 const PMEX_MEMBERSHIP_ACTIONS = Object.freeze({ createGym: true, registerMember: true, leaveGym: true, transferGym: true, kickMember: true, deleteMember: true, reissueGymCode: true });
 const PMEX_PUBLIC_ACTIONS = Object.freeze({ createGym: true, registerMember: true, login: true, emergencyUnlock: true });
 const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
@@ -110,6 +110,8 @@ const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
   reissueGymCode: "reissue_code",
   updateNotice: "notice",
   changeAdminPin: "admin_pin",
+  adminResetMemberPin: "member_pin",
+  renameGym: "gym_name",
   adminCancelPosition: "strategy"
 });
 
@@ -197,6 +199,8 @@ function routeAction_(action, payload) {
     case "updateRoster": return handleUpdateRoster(payload);
     case "updateProfile": return handleUpdateProfile(payload);
     case "resetPin": return handleResetPin(payload);
+    case "adminResetMemberPin": return handleAdminResetMemberPin(payload);
+    case "renameGym": return handleRenameGym(payload);
     case "leaveGym": return handleLeaveGym(payload);
     case "transferGym": return handleTransferGym(payload);
     case "deleteMember": return handleDeleteMember(payload);
@@ -321,6 +325,8 @@ function refreshPresentedAdminToken_(payload) {
 
 function assertAdminScope_(claims, requiredScope) {
   const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
+  // Admin tokens issued before member_pin/gym_name existed still carry full admin rights.
+  if ((requiredScope === "member_pin" || requiredScope === "gym_name") && scopes.indexOf("admin_pin") >= 0) return;
   if (requiredScope && scopes.indexOf(requiredScope) === -1) throw new PublicError_("ADMIN_SCOPE_INVALID", "해당 관리자 기능을 실행할 권한이 없습니다.");
 }
 
@@ -775,6 +781,62 @@ function handleVerifyAdminPin(payload) {
     PMEX_REQUEST_CONTEXT.admin = { claims: verifySignedToken_(token, "gym_admin").claims };
     return createResponse(true, "관리자 인증 성공", { scopes: PMEX_ADMIN_SCOPES.slice() });
   } finally { releaseSheetWriteLock_(lock); }
+}
+
+// Admin sets a new PIN for a member of the same gym (forgotten PIN recovery).
+function handleAdminResetMemberPin(payload) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
+  const targetUserId = validateUserId_(payload.targetUserId);
+  const newPin = validatePin_(payload.newPin, "새 PIN");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
+  try {
+    assertNoPendingAtomic_(member.gymCode);
+    refreshMemberContextUnderLock_(member);
+    requireAdmin_(payload, "member_pin");
+    const h = member.headers;
+    let targetRow = -1;
+    for (let i = 1; i < member.data.length; i++) {
+      if (String(member.data[i][h.User_ID]) === targetUserId && normalizeGymCode_(member.data[i][h.GYM_Code]) === member.gymCode) { targetRow = i + 1; break; }
+    }
+    if (targetRow < 0) throw new PublicError_("MEMBER_NOT_FOUND", "대상 멤버를 찾을 수 없습니다.");
+    const targetName = stripPrefix_(member.data[targetRow - 1][h.Name], "N_");
+    for (let i = 1; i < member.data.length; i++) {
+      if (i + 1 === targetRow) continue;
+      if (stripPrefix_(member.data[i][h.Name], "N_") === targetName && pinMatches_(member.data[i][h.PIN], newPin, "member")) {
+        throw new PublicError_("DUPLICATE_LOGIN", "같은 닉네임에서 해당 PIN은 사용할 수 없습니다.");
+      }
+    }
+    const encodedPin = hashPin_(newPin, "member", true);
+    member.sheet.getRange(targetRow, h.PIN + 1).setValue(encodedPin);
+    if (targetRow === member.rowIndex) member.row[h.PIN] = encodedPin;
+    // Sign the target out everywhere; they log in again with the new PIN.
+    bumpAuthVersion_("USER", targetUserId);
+    if (targetUserId === member.userId) {
+      const tokens = issueMemberTokens_(member.userId, member.gymCode);
+      PMEX_REQUEST_CONTEXT.authResponse.accessToken = tokens.accessToken;
+      PMEX_REQUEST_CONTEXT.authResponse.refreshToken = tokens.refreshToken;
+      PMEX_REQUEST_CONTEXT.authResponse.adminToken = issueAdminToken_(member.gymCode);
+    }
+    return createResponse(true, targetName + "님의 PIN이 초기화되었습니다.", { targetUserId: targetUserId });
+  } finally { releaseSheetWriteLock_(lock); }
+}
+
+function handleRenameGym(payload) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
+  const gymName = validateDisplayName_(payload.gymName, "체육관 이름", 12);
+  return withMemberWrite_(member, function(flush) {
+    requireAdmin_(payload, "gym_name");
+    const gymSheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Gym_List");
+    const gymInfo = findGymRow_(gymSheet, member.gymCode);
+    if (!gymInfo) throw new PublicError_("GYM_NOT_FOUND", "체육관 정보를 찾을 수 없습니다.");
+    gymSheet.getRange(gymInfo.rowIndex, headerMap_(gymInfo.data[0]).GYM_Name + 1).setValue("N_" + gymName);
+    flush();
+    bumpGymDataVersion_(member.gymCode);
+    return createResponse(true, "체육관 이름이 변경되었습니다.", { gymName: gymName, dataVersion: getGymDataVersion_(member.gymCode) });
+  });
 }
 
 function handleUpdateNotice(payload) {
@@ -2051,6 +2113,113 @@ function previewAutomatedCleanup() {
       requireSheet_(ss, "Strategy_DB").getDataRange().getValues(), Date.now());
     return { backupReady: hasRecentBackup_(), plan: plan };
   } finally { lock.releaseLock(); }
+}
+
+// ---- Owner maintenance (run from the Apps Script editor; never reachable from the web app) ----
+// 1) Legacy plaintext PINs ("P_xxxx") -> PH1 hashes. Logins keep working with the same PIN.
+function previewLegacyPins() { return migrateLegacyPins_(true); }
+function migrateLegacyPins() { return migrateLegacyPins_(false); }
+function migrateLegacyPins_(dryRun) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error("Legacy PIN migration skipped: database is busy.");
+  try {
+    assertNoPendingAtomic_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const result = { dryRun: dryRun, gyms: [], members: [] };
+    [["Gym_List", "Admin_PIN", "admin", "GYM_Code", "gyms"], ["Member_DB", "PIN", "member", "User_ID", "members"]].forEach(function(spec) {
+      const sheet = requireSheet_(ss, spec[0]);
+      const data = sheet.getDataRange().getValues();
+      const h = headerMap_(data[0]);
+      const col = h[spec[1]];
+      if (!Number.isInteger(col)) throw new Error("Missing column " + spec[0] + "." + spec[1]);
+      const values = data.slice(1).map(function(row) { return [row[col]]; });
+      let changed = false;
+      values.forEach(function(cell, index) {
+        const stored = String(cell[0] == null ? "" : cell[0]);
+        if (!stored || isPinHash_(stored) || stored.indexOf("PH1$") === 0) return;
+        if (normalizePin_(stored).length < 1) return;
+        result[spec[4]].push(String(data[index + 1][h[spec[3]]]));
+        cell[0] = hashPin_(stored, spec[2], false);
+        changed = true;
+      });
+      if (!dryRun && changed) sheet.getRange(2, col + 1, values.length, 1).setValues(values);
+    });
+    result.gymCount = result.gyms.length;
+    result.memberCount = result.members.length;
+    console.log(JSON.stringify(result));
+    return result;
+  } finally { releaseSheetWriteLock_(lock); }
+}
+
+// 2) Remove gyms the owner picked. Members are kept and moved to GYM-0000 (무소속), like the
+// 180-day automatic cleanup. Put codes in Script Property PMEX_REMOVE_GYM_CODES (comma separated),
+// run previewListedGymRemoval() first, then removeListedGyms().
+function listedGymCodes_() {
+  const raw = String(PropertiesService.getScriptProperties().getProperty("PMEX_REMOVE_GYM_CODES") || "");
+  const codes = raw.split(/[\s,]+/).map(normalizeGymCode_).filter(function(code) { return code && code !== "GYM-0000"; });
+  if (!codes.length) throw new Error("Set Script Property PMEX_REMOVE_GYM_CODES first.");
+  return codes;
+}
+function buildListedGymRemovalPlan_(gymData, memberData, strategyData, codes) {
+  const wanted = Object.create(null);
+  codes.forEach(function(code) { wanted[code] = true; });
+  const gh = cleanupHeaders_(gymData, PMEX_HEADERS.Gym_List, "Gym_List");
+  const mh = cleanupHeaders_(memberData, PMEX_HEADERS.Member_DB, "Member_DB");
+  const sh = cleanupHeaders_(strategyData, PMEX_HEADERS.Strategy_DB, "Strategy_DB");
+  const plan = { gymCodes: [], gymNames: [], gymRows: [], strategyRows: [], membersToDetach: [], notFound: [] };
+  for (let i = 1; i < gymData.length; i++) {
+    const code = normalizeGymCode_(gymData[i][gh.GYM_Code]);
+    if (!wanted[code]) continue;
+    plan.gymCodes.push(code);
+    plan.gymNames.push(stripPrefix_(gymData[i][gh.GYM_Name], "N_"));
+    plan.gymRows.push(i + 1);
+  }
+  codes.forEach(function(code) { if (plan.gymCodes.indexOf(code) < 0) plan.notFound.push(code); });
+  for (let i = 1; i < memberData.length; i++) {
+    if (wanted[normalizeGymCode_(memberData[i][mh.GYM_Code])]) {
+      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), name: stripPrefix_(memberData[i][mh.Name], "N_"), rowIndex: i + 1 });
+    }
+  }
+  for (let i = 1; i < strategyData.length; i++) {
+    if (wanted[normalizeGymCode_(strategyData[i][sh.GYM_Code])]) plan.strategyRows.push(i + 1);
+  }
+  return plan;
+}
+function previewListedGymRemoval() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const plan = buildListedGymRemovalPlan_(
+    requireSheet_(ss, "Gym_List").getDataRange().getValues(),
+    requireSheet_(ss, "Member_DB").getDataRange().getValues(),
+    requireSheet_(ss, "Strategy_DB").getDataRange().getValues(), listedGymCodes_());
+  console.log(JSON.stringify(plan));
+  return plan;
+}
+function removeListedGyms() {
+  const codes = listedGymCodes_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error("Gym removal skipped: database is busy.");
+  try {
+    assertNoPendingAtomic_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const gymSheet = requireSheet_(ss, "Gym_List");
+    const memberSheet = requireSheet_(ss, "Member_DB");
+    const strategySheet = requireSheet_(ss, "Strategy_DB");
+    const memberData = memberSheet.getDataRange().getValues();
+    const mh = headerMap_(memberData[0]);
+    const plan = buildListedGymRemovalPlan_(gymSheet.getDataRange().getValues(), memberData, strategySheet.getDataRange().getValues(), codes);
+    const now = new Date().toISOString();
+    writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
+    writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return now; });
+    plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
+    plan.strategyRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { strategySheet.deleteRow(row); });
+    plan.gymRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { gymSheet.deleteRow(row); });
+    plan.gymCodes.forEach(function(code) { bumpAuthVersion_("GYM_ADMIN", code); bumpGymDataVersion_(code); });
+    if (plan.membersToDetach.length) bumpGymDataVersion_("GYM-0000");
+    PropertiesService.getScriptProperties().deleteProperty("PMEX_REMOVE_GYM_CODES");
+    const result = { removedGyms: plan.gymCodes.length, detachedMembers: plan.membersToDetach.length, notFound: plan.notFound };
+    console.log(JSON.stringify(result));
+    return result;
+  } finally { releaseSheetWriteLock_(lock); }
 }
 
 function cleanupTimestamp_(value) {
