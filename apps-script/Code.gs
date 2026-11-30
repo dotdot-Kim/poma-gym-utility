@@ -401,6 +401,7 @@ function runDailyMaintenance(maxSettings) {
   const result = { receiptsRemoved: 0, settingsRemoved: 0, errors: [] };
   try { result.receiptsRemoved = pruneCommittedStrategyOperations().removed; } catch (error) { result.errors.push("receipts: " + String(error && error.message || error)); }
   try { result.settingsRemoved = pruneStaleProperties_(maxSettings).removed; } catch (error) { result.errors.push("settings: " + String(error && error.message || error)); }
+  try { result.errorLogRemoved = pruneErrorLog_(); } catch (error) { result.errors.push("errorLog: " + String(error && error.message || error)); }
   console.log("Daily maintenance: " + JSON.stringify(result));
   return result;
 }
@@ -575,21 +576,51 @@ function createResponse(success, message, data, errorCode) {
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Every failed reply leaves one line in the execution log, keyed by the inquiry code
-// (requestId) the app shows, so a reported code can be found later. No PINs or tokens.
+// Every failed reply leaves one row in the Error_Log sheet, keyed by the inquiry code
+// (requestId) the app shows, so a reported code can be looked up later. Web app runs by
+// anonymous visitors keep no console logs, so the sheet is the durable record.
+// No PINs or tokens are written. Old rows are trimmed by runDailyMaintenance.
+const PMEX_ERROR_LOG_SHEET = "Error_Log";
+const PMEX_ERROR_LOG_HEADERS = ["Logged_At", "Request_ID", "Action", "Error_Code", "Message", "User_ID", "Gym_Code", "Data_Keys"];
+const PMEX_ERROR_LOG_KEEP_ROWS = 3000;
+
 function logFailedResponse_(response) {
   try {
     const ctx = PMEX_REQUEST_CONTEXT || {};
     const member = ctx.member || {};
-    console.warn("[" + response.requestId + "] FAIL " + JSON.stringify({
-      action: ctx.action || "",
-      code: response.errorCode || "",
-      message: String(response.message || "").substring(0, 200),
-      user: member.userId || "",
-      gym: member.gymCode || "",
-      data: Object.keys(response.data || {}).slice(0, 10)
-    }));
+    const row = [new Date().toISOString(), String(response.requestId || ""), String(ctx.action || ""),
+      String(response.errorCode || ""), String(response.message || "").substring(0, 200),
+      String(member.userId || ""), String(member.gymCode || ""),
+      Object.keys(response.data || {}).slice(0, 10).join(",")];
+    console.warn("[" + row[1] + "] FAIL " + JSON.stringify(row));
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName(PMEX_ERROR_LOG_SHEET);
+    if (!sheet) {
+      sheet = ss.insertSheet(PMEX_ERROR_LOG_SHEET);
+      sheet.getRange(1, 1, 1, PMEX_ERROR_LOG_HEADERS.length).setValues([PMEX_ERROR_LOG_HEADERS]);
+    }
+    sheet.appendRow(row);
   } catch (ignore) {}
+}
+
+function pruneErrorLog_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PMEX_ERROR_LOG_SHEET);
+  if (!sheet) return 0;
+  const extra = sheet.getLastRow() - 1 - PMEX_ERROR_LOG_KEEP_ROWS;
+  if (extra <= 0) return 0;
+  sheet.deleteRows(2, extra);
+  return extra;
+}
+
+// Editor helper: findErrorCode("86a87f36c5") prints the matching Error_Log row.
+function findErrorCode(code) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PMEX_ERROR_LOG_SHEET);
+  const id = String(code || "").trim();
+  if (!sheet || !id) { console.log("not found"); return null; }
+  const hit = sheet.createTextFinder(id).matchEntireCell(true).findNext();
+  const result = hit ? sheet.getRange(hit.getRow(), 1, 1, PMEX_ERROR_LOG_HEADERS.length).getValues()[0] : null;
+  console.log(JSON.stringify(result));
+  return result;
 }
 
 // Token authentication --------------------------------------------------------
