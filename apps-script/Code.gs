@@ -40,6 +40,24 @@ const PMEX_CONFIG = Object.freeze({
   TIER_CACHE_CHUNK_CHARS: 25000
 });
 
+// Free-tier daily limits this app can realistically reach (consumer account), and how usage is tracked.
+const PMEX_USAGE = Object.freeze({
+  PROPERTY_CALLS_PER_DAY: 50000,
+  URL_FETCH_PER_DAY: 20000,
+  SAMPLE: 4,            // one request in four is counted (and weighted x4) to keep tracking cheap
+  SAVE_EVERY: 50,       // counted requests between saves of the running total to Script Properties
+  ALERT_PERCENT: [70, 90],
+  MAINTENANCE_HOURS: 20,          // daily housekeeping runs at most this often
+  MAINTENANCE_FALLBACK_HOURS: 48, // no trigger ran it for this long: a home request does it once
+  PROPERTY_PRUNE_MAX: 60,         // stale settings removed per run (one service call each)
+  PROPERTY_PRUNE_REQUEST_MAX: 15  // ... and when the run happens inside a member's request
+});
+// One cell holds every vote of a character; Sheets limits a cell to 50,000 characters.
+const PMEX_VOTE_COMPACT_AT = 40000;
+const PMEX_VOTE_CELL_MAX = 49000;
+const PMEX_VOTE_WEIGHTS = Object.freeze({ Beginner: 1.0, Regular: 1.2, Super: 1.6, Hyper: 2.2, Master: 3.0 });
+const PMEX_VOTE_TIER_CODES = Object.freeze({ Beginner: "B", Regular: "R", Super: "S", Hyper: "H", Master: "M", Deleted: "D" });
+
 const PMEX_LIMITS = Object.freeze({
   GYM_CREATE: { max: 10, windowSeconds: 300, lockSeconds: 600 },
   MEMBER_JOIN: { max: 20, windowSeconds: 180, lockSeconds: 600 },
@@ -162,7 +180,10 @@ function doPost(e) {
       else refreshPresentedAdminToken_(payload);
       markTiming_("auth");
     }
-    return routeAction_(action, payload);
+    const output = routeAction_(action, payload);
+    // Housekeeping normally rides on the daily triggers; this is only the fallback when none ran.
+    if (action === "getGymData") runMaintenanceIfOverdue_(PMEX_USAGE.MAINTENANCE_FALLBACK_HOURS, true);
+    return output;
   } catch (error) {
     if (error && error.isPublicError) return createResponse(false, error.message, error.data || {}, error.code);
     const requestId = PMEX_REQUEST_CONTEXT ? PMEX_REQUEST_CONTEXT.requestId : "unknown";
@@ -293,6 +314,197 @@ function timedFetch_(url, options) {
   finally { if (timing) { timing.fetch += Date.now() - started; timing.fetches += 1; } }
 }
 
+// Daily usage against the free limits ---------------------------------------------
+// Counts this app's own Script Properties calls and URL fetches (the two limits it can reach).
+// The running total lives in CacheService and is saved to one property now and then, so the
+// tracking itself costs almost nothing. Day boundary: midnight Pacific (UTC-8) approximation.
+function usageDay_() { return Math.floor((Date.now() - 8 * 3600000) / 86400000); }
+function usagePercent_(state) {
+  return Math.round(Math.max(state.props / PMEX_USAGE.PROPERTY_CALLS_PER_DAY, state.fetches / PMEX_USAGE.URL_FETCH_PER_DAY) * 1000) / 10;
+}
+function readUsageState_(allowPropertyRead) {
+  const day = usageDay_();
+  let state = null;
+  try { state = JSON.parse(CacheService.getScriptCache().get("PMEX_USAGE_STATE") || "null"); } catch (ignore) {}
+  if ((!state || state.day !== day) && allowPropertyRead) {
+    try { state = JSON.parse(scriptProps_().getProperty("PMEX_USAGE_DAY") || "null"); } catch (ignore) { state = null; }
+  }
+  if (!state || state.day !== day || !(state.props >= 0) || !(state.fetches >= 0)) state = { day: day, requests: 0, props: 0, fetches: 0, alerted: 0, counted: 0, saved: 0 };
+  return state;
+}
+// Returns today's usage in percent when this request was sampled, else null. Never throws.
+function recordUsage_(timing) {
+  try {
+    if (!timing || timing.usageRecorded) return null;
+    timing.usageRecorded = true;
+    if (timing.started % PMEX_USAGE.SAMPLE !== 0) return null;
+    const state = readUsageState_(true);
+    const weight = PMEX_USAGE.SAMPLE;
+    state.requests += weight;
+    state.props += (timing.propReads + timing.propWrites) * weight;
+    state.fetches += timing.fetches * weight;
+    state.counted = (state.counted || 0) + 1;
+    const percent = usagePercent_(state);
+    let level = 0;
+    PMEX_USAGE.ALERT_PERCENT.forEach(function(limit) { if (percent >= limit) level = limit; });
+    const alert = level > (state.alerted || 0);
+    if (alert) state.alerted = level;
+    if (alert || state.counted - (state.saved || 0) >= PMEX_USAGE.SAVE_EVERY) {
+      state.saved = state.counted;
+      state.props += 1;
+      try { scriptProps_().setProperty("PMEX_USAGE_DAY", JSON.stringify(state)); } catch (ignore) {}
+    }
+    try { CacheService.getScriptCache().put("PMEX_USAGE_STATE", JSON.stringify(state), 21600); } catch (ignore) {}
+    if (alert) {
+      sendDiscordAlert_("무료 한도 사용량 " + level + "% 도달", "오늘 서버 무료 한도 사용량이 " + percent + "%입니다. 100%가 되면 한도가 풀릴 때까지 앱 저장·조회가 실패합니다.", [
+        { name: "설정값 읽기·쓰기", value: state.props + " / " + PMEX_USAGE.PROPERTY_CALLS_PER_DAY, inline: true },
+        { name: "외부 호출", value: state.fetches + " / " + PMEX_USAGE.URL_FETCH_PER_DAY, inline: true },
+        { name: "요청 수(추정)", value: String(state.requests), inline: true }
+      ], "PMEX 운영 알림: ");
+    }
+    return percent;
+  } catch (error) { return null; }
+}
+// Owner/editor: today's estimated usage.
+function inspectUsage() {
+  const state = readUsageState_(true);
+  const result = { day: state.day, requests: state.requests, propertyCalls: state.props, propertyLimit: PMEX_USAGE.PROPERTY_CALLS_PER_DAY,
+    urlFetches: state.fetches, urlFetchLimit: PMEX_USAGE.URL_FETCH_PER_DAY, percent: usagePercent_(state), alertedAt: state.alerted || 0 };
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+// Daily housekeeping ---------------------------------------------------------------
+// Old operation receipts and settings left behind by deleted gyms/members are removed once a
+// day. It rides on whichever daily trigger already exists (backup, cleanup, tier sync); when
+// none has run for two days a home request does it instead. No new trigger or permission.
+function runMaintenanceIfOverdue_(hours, fromRequest) {
+  try {
+    const last = Number(scriptProps_().getProperty("PMEX_MAINTENANCE_AT") || 0);
+    if (fromRequest && !last) {
+      // First sight of this version: start the clock instead of working inside a member's request.
+      scriptProps_().setProperty("PMEX_MAINTENANCE_AT", String(Date.now()));
+      return null;
+    }
+    if (Date.now() - last < hours * 3600000) return null;
+    return runDailyMaintenance(fromRequest ? PMEX_USAGE.PROPERTY_PRUNE_REQUEST_MAX : PMEX_USAGE.PROPERTY_PRUNE_MAX);
+  } catch (error) {
+    console.warn("Maintenance skipped: " + String(error && error.message || error));
+    return null;
+  }
+}
+// Safe to run by hand from the editor at any time.
+function runDailyMaintenance(maxSettings) {
+  // Stamp first: a failing step must not be retried by every following request.
+  PropertiesService.getScriptProperties().setProperty("PMEX_MAINTENANCE_AT", String(Date.now()));
+  if (PMEX_REQUEST_CONTEXT) { PMEX_REQUEST_CONTEXT.propsSnapshot = null; requestTiming_().propWrites += 1; }
+  const result = { receiptsRemoved: 0, settingsRemoved: 0, errors: [] };
+  try { result.receiptsRemoved = pruneCommittedStrategyOperations().removed; } catch (error) { result.errors.push("receipts: " + String(error && error.message || error)); }
+  try { result.settingsRemoved = pruneStaleProperties_(maxSettings).removed; } catch (error) { result.errors.push("settings: " + String(error && error.message || error)); }
+  console.log("Daily maintenance: " + JSON.stringify(result));
+  return result;
+}
+// Removes only keys this code owns and can prove dead, under the script lock:
+//  - expired rate-limit locks (LOCK_*: the value is the time the lock ends)
+//  - login/data versions of members and gyms that no longer exist in the sheets
+// Every request re-checks membership against the sheet, so a removed version key cannot
+// revive an old login. Unknown keys are never touched.
+function pruneStaleProperties_(maxRemove) {
+  const lock = scriptLock_();
+  if (!lock.tryLock(5000)) throw busyError_();
+  try {
+    assertNoPendingAtomic_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const memberSheet = requireSheet_(ss, "Member_DB");
+    const gymSheet = requireSheet_(ss, "Gym_List");
+    assertHeaders_(memberSheet, PMEX_HEADERS.Member_DB);
+    assertHeaders_(gymSheet, PMEX_HEADERS.Gym_List);
+    const users = {};
+    const gyms = { "GYM-0000": true };
+    const memberRows = Math.max(0, memberSheet.getLastRow() - 1);
+    const gymRows = Math.max(0, gymSheet.getLastRow() - 1);
+    (memberRows ? memberSheet.getRange(2, 1, memberRows, 2).getValues() : []).forEach(function(row) {
+      if (String(row[0] || "").trim()) users[String(row[0]).trim()] = true;
+      const gym = normalizeGymCode_(row[1]);
+      if (gym) gyms[gym] = true;
+    });
+    (gymRows ? gymSheet.getRange(2, 1, gymRows, 1).getValues() : []).forEach(function(row) {
+      const gym = normalizeGymCode_(row[0]);
+      if (gym) gyms[gym] = true;
+    });
+    // An empty sheet read means something is wrong: never treat every key as stale.
+    if (!Object.keys(users).length) return { removed: 0, skipped: "no members read" };
+    const props = PropertiesService.getScriptProperties();
+    const all = props.getProperties() || {};
+    const now = Date.now();
+    const stale = [];
+    const markers = [];
+    // A gym's data version carries the time of its last change; a gym that changed (was
+    // deleted or re-coded) within the last day is left alone so nothing recent can be confused.
+    const gymSettled = function(gym) {
+      const value = all["GYM_DATA_VERSION_" + gym];
+      if (value === undefined) return true;
+      const match = /^(\d{13})_/.exec(String(value));
+      return !!match && Number(match[1]) < now - 86400000;
+    };
+    Object.keys(all).forEach(function(key) {
+      let match;
+      if (key.indexOf("LOCK_") === 0) {
+        const until = parseInt(all[key], 10);
+        if (Number.isFinite(until) && until < now - 86400000) stale.push(key);
+      } else if ((match = /^AUTH_VERSION_USER_(U-[A-Z0-9]{6,20})$/.exec(key))) {
+        if (!users[match[1]]) { stale.push(key); markers.push(memberVerifiedKey_(match[1])); }
+      } else if ((match = /^(?:AUTH_VERSION_GYM_ADMIN|GYM_DATA_VERSION)_(GYM-[A-Z0-9-]{1,20})$/.exec(key))) {
+        if (!gyms[normalizeGymCode_(match[1])] && gymSettled(match[1])) stale.push(key);
+      }
+    });
+    const batch = stale.slice(0, maxRemove > 0 ? Math.min(maxRemove, PMEX_USAGE.PROPERTY_PRUNE_MAX) : PMEX_USAGE.PROPERTY_PRUNE_MAX);
+    // Drop the short-lived "verified" markers first, so a removed login version can never be
+    // matched by a marker that is still alive.
+    if (markers.length) CacheService.getScriptCache().removeAll(markers);
+    batch.forEach(function(key) { props.deleteProperty(key); });
+    if (PMEX_REQUEST_CONTEXT) { PMEX_REQUEST_CONTEXT.propsSnapshot = null; requestTiming_().propWrites += batch.length; requestTiming_().propReads += 1; }
+    return { removed: batch.length, remaining: stale.length - batch.length };
+  } finally { lock.releaseLock(); }
+}
+
+// Vote storage ---------------------------------------------------------------------
+// Normal form (as always): {"U-ABC":{"score":8.5,"tier":"Master","weight":3,"req_level":3,"tower_potential":true}}
+// Compact form:            {"U-ABC":[8.5,3,1,"M"]}   (score, required level, tower flag, tier letter)
+// A cell switches to the compact form only when the normal form would pass PMEX_VOTE_COMPACT_AT
+// characters (about 420 votes on one character). Below that nothing changes, byte for byte.
+// Every reader goes through decodeVotes_, every writer through encodeVotes_.
+function expandVote_(value) {
+  if (!Array.isArray(value)) return value;
+  let tier = "Beginner";
+  Object.keys(PMEX_VOTE_TIER_CODES).forEach(function(name) { if (PMEX_VOTE_TIER_CODES[name] === value[3]) tier = name; });
+  return { score: value[0], tier: tier, weight: tier === "Deleted" ? 1 : PMEX_VOTE_WEIGHTS[tier], req_level: value[1], tower_potential: !!value[2] };
+}
+function compactVote_(vote) {
+  if (!vote || typeof vote !== "object" || Array.isArray(vote)) return vote;
+  const code = PMEX_VOTE_TIER_CODES[vote.tier];
+  const weight = vote.tier === "Deleted" ? 1 : PMEX_VOTE_WEIGHTS[vote.tier];
+  const known = { score: true, tier: true, weight: true, req_level: true, tower_potential: true };
+  // Anything the compact form cannot reproduce exactly stays as it is.
+  if (!code || Number(vote.weight) !== weight || Object.keys(vote).some(function(key) { return !known[key]; })) return vote;
+  if (typeof vote.score !== "number" || !Number.isFinite(vote.score) || !Number.isInteger(vote.req_level) || typeof vote.tower_potential !== "boolean") return vote;
+  return [vote.score, vote.req_level, vote.tower_potential ? 1 : 0, code];
+}
+function decodeVotes_(cellValue) {
+  const votes = parseJsonObject_(cellValue);
+  Object.keys(votes).forEach(function(key) { if (Array.isArray(votes[key])) votes[key] = expandVote_(votes[key]); });
+  return votes;
+}
+function encodeVotes_(votes) {
+  const normal = JSON.stringify(votes);
+  if (normal.length <= PMEX_VOTE_COMPACT_AT) return normal;
+  const compact = {};
+  Object.keys(votes).forEach(function(key) { compact[key] = compactVote_(votes[key]); });
+  const encoded = JSON.stringify(compact);
+  if (encoded.length > PMEX_VOTE_CELL_MAX) throw new PublicError_("VOTE_CELL_FULL", "이 캐릭터의 투표 저장 공간이 가득 찼습니다. 앱 소유자에게 문의해 주세요.");
+  return encoded;
+}
+
 function routeAction_(action, payload) {
   switch (action) {
     case "createGym": return handleCreateGym(payload);
@@ -356,6 +568,8 @@ function createResponse(success, message, data, errorCode) {
   if (timing) {
     response.timing = { total: Date.now() - timing.started, auth: timing.marks.auth === undefined ? null : timing.marks.auth,
       props: timing.props, propReads: timing.propReads, propWrites: timing.propWrites, lock: timing.lock, fetch: timing.fetch, fetches: timing.fetches };
+    const quotaPercent = recordUsage_(timing);
+    if (quotaPercent !== null) response.timing.quotaPercent = quotaPercent;
   }
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -749,7 +963,7 @@ function clearSecurityLocksByOwner() {
 }
 function clearAllLocks() { return clearSecurityLocksByOwner(); }
 
-function sendDiscordAlert_(title, description, fields) {
+function sendDiscordAlert_(title, description, fields, prefix) {
   const url = scriptProps_().getProperty("DISCORD_WEBHOOK_URL");
   if (!url) return;
   try {
@@ -758,7 +972,7 @@ function sendDiscordAlert_(title, description, fields) {
       contentType: "application/json",
       muteHttpExceptions: true,
       payload: JSON.stringify({ embeds: [{
-        title: "PMEX 보안 알림: " + cleanString_(title, 100),
+        title: (prefix || "PMEX 보안 알림: ") + cleanString_(title, 100),
         description: cleanString_(description, 500),
         color: 16711680,
         fields: Array.isArray(fields) ? fields.slice(0, 10) : [],
@@ -1293,7 +1507,7 @@ function handleGetMyVote(payload) {
       const cell = sheet.getRange(i + 2, 1, 1, layout.width).getValues()[0];
       // An unlocked read can race a row move; never answer with another character's votes.
       if (String(cell[0]) !== charCode) throw new PublicError_("CHAR_ROW_CHANGED", "캐릭터 위치가 변경되었습니다. 잠시 후 다시 시도해 주세요.");
-      const votes = parseJsonObject_(cell[layout.vote]);
+      const votes = decodeVotes_(cell[layout.vote]);
       return createResponse(true, "투표 내역 조회 성공", { charCode: charCode, vote: votes[member.userId] || null });
     }
   }
@@ -1313,6 +1527,7 @@ function handleSubmitVote(payload) {
   let votes;
   let version;
   let layout;
+  let encoded;
   let flushed = false;
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -1325,21 +1540,21 @@ function handleSubmitVote(payload) {
     if (targetRow < 0) throw new PublicError_("CHAR_NOT_FOUND", "캐릭터를 찾을 수 없습니다.");
     layout = charDbLayoutFromSheet_(sheet);
     row = sheet.getRange(targetRow, 1, 1, layout.width).getValues()[0];
-    votes = parseJsonObject_(row[layout.vote]);
-    const weights = { Beginner: 1.0, Regular: 1.2, Super: 1.6, Hyper: 2.2, Master: 3.0 };
+    votes = decodeVotes_(row[layout.vote]);
     votes[member.userId] = {
       score: score,
       tier: member.tier,
-      weight: weights[member.tier] || 1,
+      weight: PMEX_VOTE_WEIGHTS[member.tier] || 1,
       req_level: reqLevel,
       tower_potential: !!payload.towerPotential
     };
-    sheet.getRange(targetRow, layout.vote + 1).setValue(JSON.stringify(votes));
+    encoded = encodeVotes_(votes);
+    sheet.getRange(targetRow, layout.vote + 1).setValue(encoded);
     SpreadsheetApp.flush();
     flushed = true;
     version = noteTierVote_();
   } finally { if (flushed) lock.releaseLock(); else releaseSheetWriteLock_(lock); }
-  row[layout.vote] = JSON.stringify(votes);
+  row[layout.vote] = encoded;
   return createResponse(true, "투표가 적용되었습니다.", {
     char: buildTierItem_(row, layout), myVote: votes[member.userId], tierVersion: version
   });
@@ -1402,7 +1617,7 @@ function buildTierItem_(row, layout) {
   if (!/^C\d{3}$/.test(charCode)) return null;
   const rawType = String(row[1] || "Type_Normal").trim();
   const type = PMEX_TYPE_KEYS.indexOf(rawType) >= 0 ? rawType : "Type_Normal";
-  const votes = parseJsonObject_(row[layout.vote]);
+  const votes = decodeVotes_(row[layout.vote]);
   const voteList = [];
   const levels = [];
   let towerCount = 0;
@@ -2577,7 +2792,11 @@ function sanitizeDebuffData_(input) {
 
 // Backups and cleanup ---------------------------------------------------------
 
-function autoBackupRegular() { return executeBackup_("backups", 14, ""); }
+function autoBackupRegular() {
+  const result = executeBackup_("backups", 14, "");
+  runMaintenanceIfOverdue_(PMEX_USAGE.MAINTENANCE_HOURS);
+  return result;
+}
 function triggerEmergencyBackup() { return executeBackup_("backups/emergency", 10, "[긴급_백업] "); }
 function executeBackup_(subPath, maxKeep, prefix) {
   let root = getOrCreateFolder_(DriveApp.getRootFolder(), PMEX_BACKUP_ROOT_FOLDER);
@@ -2606,6 +2825,11 @@ function cleanupBackups_(folder, maxKeep) {
 }
 
 function runAutomatedCleanup() {
+  const result = runAutomatedCleanupLocked_();
+  runMaintenanceIfOverdue_(PMEX_USAGE.MAINTENANCE_HOURS);
+  return result;
+}
+function runAutomatedCleanupLocked_() {
   if (!hasRecentBackup_()) throw new Error("Automated cleanup stopped: no backup within the last 7 days.");
   const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw new Error("Automated cleanup skipped: database is busy.");
@@ -2869,6 +3093,11 @@ function writeCleanupMemberColumn_(sheet, rows, column, valueFor) {
 
 function syncDailyVoteTiers() {
   refreshAllMemberTiers();
+  const changed = syncDailyVoteTiersLocked_();
+  runMaintenanceIfOverdue_(PMEX_USAGE.MAINTENANCE_HOURS);
+  return changed;
+}
+function syncDailyVoteTiersLocked_() {
   return withSheetWriteLock_(function(flush) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const memberSheet = requireSheet_(ss, "Member_DB");
@@ -2884,7 +3113,7 @@ function syncDailyVoteTiers() {
     let changed = 0;
     let firstDirty = -1, lastDirty = -1;
     for (let i = 1; i < data.length; i++) {
-      const votes = parseJsonObject_(data[i][voteCol]);
+      const votes = decodeVotes_(data[i][voteCol]);
       let dirty = false;
       Object.keys(votes).forEach(function(userId) {
         if (tiers[userId] && votes[userId] && typeof votes[userId] === "object" &&
@@ -2896,7 +3125,7 @@ function syncDailyVoteTiers() {
         }
       });
       if (dirty) { if (firstDirty < 0) firstDirty = i - 1; lastDirty = i - 1; }
-      output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
+      output.push([dirty ? encodeVotes_(votes) : data[i][voteCol]]);
     }
     if (changed) {
       charSheet.getRange(firstDirty + 2, voteCol + 1, lastDirty - firstDirty + 1, 1).setValues(output.slice(firstDirty, lastDirty + 1));
@@ -3159,7 +3388,7 @@ function preserveDeletedVotes_(userIds) {
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][voteCol]);
+    const votes = decodeVotes_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) {
       if (!votes[userId]) return;
@@ -3170,7 +3399,7 @@ function preserveDeletedVotes_(userIds) {
       dirty = true;
       changed += 1;
     });
-    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
+    output.push([dirty ? encodeVotes_(votes) : data[i][voteCol]]);
   }
   if (output.length && changed) sheet.getRange(2, voteCol + 1, output.length, 1).setValues(output);
   if (changed) invalidateTierCache_();
@@ -3186,10 +3415,10 @@ function deleteVotesWithoutPreserving_(userIds) {
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][voteCol]);
+    const votes = decodeVotes_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) { if (votes[userId]) { delete votes[userId]; dirty = true; changed += 1; } });
-    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
+    output.push([dirty ? encodeVotes_(votes) : data[i][voteCol]]);
   }
   if (output.length && changed) sheet.getRange(2, voteCol + 1, output.length, 1).setValues(output);
   if (changed) invalidateTierCache_();
@@ -3683,7 +3912,7 @@ function planPreserveDeletedVotes_(plan, userIds) {
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][voteCol]);
+    const votes = decodeVotes_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) {
       if (!votes[userId]) return;
@@ -3694,7 +3923,7 @@ function planPreserveDeletedVotes_(plan, userIds) {
       dirty = true;
       changed += 1;
     });
-    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
+    output.push([dirty ? encodeVotes_(votes) : data[i][voteCol]]);
   }
   if (output.length && changed) membershipSet_(plan, sheet, [2, voteCol + 1, output.length, 1], output);
   if (changed) membershipTierVersion_(plan);

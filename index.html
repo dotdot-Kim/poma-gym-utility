@@ -2908,6 +2908,9 @@ const app = {
         const serverAvg = timed.length ? Math.round(timed.reduce((sum, item) => sum + item.s.total, 0) / timed.length) : null;
         const failed = log.filter(item => !item.ok);
         const lines = [`최근 ${log.length}건 · 성공 평균 ${(avg / 1000).toFixed(1)}초` + (serverAvg === null ? '' : ` (서버 처리 ${(serverAvg / 1000).toFixed(1)}초)`) + ` · 실패 ${failed.length}건`];
+        // 서버가 가끔 알려 주는 오늘 무료 한도 사용량(추정치) 중 가장 최근 값입니다.
+        const quota = log.slice().reverse().find(item => item.s && Number.isFinite(item.s.quotaPercent) && Date.now() - item.t < 6 * 3600000);
+        if (quota) lines.push(`오늘 서버 무료 한도 사용: 약 ${quota.s.quotaPercent}%`);
         log.slice(-25).reverse().forEach(item => {
             const d = new Date(item.t);
             const s = item.s ? ` 서버${item.s.total}/인증${item.s.auth === null || item.s.auth === undefined ? '-' : item.s.auth}/설정${item.s.props}(${item.s.propReads}+${item.s.propWrites})/잠금${item.s.lock}/외부${item.s.fetch}` : '';
