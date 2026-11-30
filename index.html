@@ -2142,7 +2142,7 @@
 <div id="modal-capture" class="modal-overlay" onclick="app.closeCaptureModal()">
     <div class="modal-content" style="max-width: 420px; width: 94%; max-height: 88vh; overflow-y: auto; text-align: left;" onclick="event.stopPropagation()">
         <h3 style="margin-bottom: 4px;">캡처로 로스터 갱신</h3>
-        <p id="capture-guide" style="font-size: 12px; color: #666; margin-bottom: 10px; line-height: 1.5;">게임의 <b>팀 편성</b> 화면(버디 목록이 보이는 화면) 캡처를 고르면, 보이는 캐릭터와 기술 레벨을 읽어 바뀌는 항목을 보여드려요. 캡처는 이 기기 안에서만 분석하고 어디에도 올리지 않습니다. 캡처에 없는 캐릭터는 건드리지 않아요.</p>
+        <p id="capture-guide" style="font-size: 12px; color: #666; margin-bottom: 10px; line-height: 1.5;">게임의 <b>팀 편성</b>이나 <b>버디즈 강화</b> 화면(버디 목록이 보이는 화면) 캡처를 고르면, 보이는 캐릭터와 기술 레벨을 읽어 바뀌는 항목을 보여드려요. 캡처는 이 기기 안에서만 분석하고 어디에도 올리지 않습니다. 캡처에 없는 캐릭터는 건드리지 않아요.</p>
         <input type="file" id="capture-file-input" accept="image/*" multiple style="display: none;" onchange="app.handleCaptureFiles(this.files)">
         <button type="button" id="capture-pick-btn" class="btn-accent" style="margin: 0 0 10px 0;" onclick="document.getElementById('capture-file-input').click()">캡처 고르기 (여러 장 가능)</button>
         <div id="capture-status" style="font-size: 13px; color: #334155; margin-bottom: 8px; white-space: pre-line;"></div>
@@ -4360,7 +4360,7 @@ const app = {
         if (!this.captureScriptPromise) {
             this.captureScriptPromise = new Promise((resolve, reject) => {
                 const script = document.createElement('script');
-                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-2`;
+                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-3`;
                 script.onload = resolve;
                 script.onerror = () => { this.captureScriptPromise = null; reject(new Error('script')); };
                 document.head.appendChild(script);
@@ -4383,6 +4383,7 @@ const app = {
             status.textContent = '인식 도구를 불러오는 중...';
             await this.loadCaptureScript();
             const codes = Object.keys(charDB).filter(code => /^C\d{3}$/.test(code)).sort();
+            window.RosterCapture.setHeroCodes(codes.filter(code => /^주인공/.test(String((charDB[code] || {}).name || ''))));
             await window.RosterCapture.prepare(codes, code => [this.charIconSrc(code), `./icons/${code}.png`], (done, total) => { status.textContent = `캐릭터 그림 준비 중... ${done}/${total}`; });
             const found = new Map(); // code -> 가장 점수 높은 인식 결과
             let failed = 0;
@@ -4434,7 +4435,7 @@ const app = {
         this.captureRows = rows;
         const status = document.getElementById('capture-status');
         const lines = [`캡처 ${total}장에서 캐릭터 ${found.size}명을 읽었어요.`];
-        if (failed) lines.push(`${failed}장은 버디 목록을 찾지 못했어요. 팀 편성 화면 캡처인지 확인해 주세요.`);
+        if (failed) lines.push(`${failed}장은 버디 목록을 찾지 못했어요. 팀 편성이나 버디즈 강화 화면 캡처인지 확인해 주세요.`);
         lines.push(rows.length ? `다음 ${rows.length}개 항목이 변경됩니다. 확인하고 틀린 곳은 고쳐 주세요.${same ? ` (그대로인 캐릭터 ${same}명)` : ''}` : (found.size ? '바뀌는 항목이 없어요.' : ''));
         status.textContent = lines.filter(Boolean).join('\n');
         this.renderCaptureRows();
