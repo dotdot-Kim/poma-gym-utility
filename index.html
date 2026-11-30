@@ -1433,7 +1433,7 @@
                 <option value="5">5레벨↑</option>
                 <option value="6">초각성</option>
             </select>
-            <label style="display: flex; align-items: center; gap: 3px; margin: 0; font-size: 0.8rem; font-weight: bold; color: #7c3aed; white-space: nowrap; cursor: pointer;"><input type="checkbox" id="roster-exzone-filter" onchange="app.renderRosterList()" style="width: auto; margin: 0;">EX존만</label>
+            <label style="display: flex; align-items: center; gap: 3px; margin: 0; font-size: 0.8rem; font-weight: bold; color: #7c3aed; white-space: nowrap; cursor: pointer;"><input type="checkbox" id="roster-exzone-filter" onchange="app.renderRosterList()" style="width: auto; margin: 0;">EX존</label>
         </div>
         <datalist id="roster-char-options"></datalist>
         <div id="roster-filter-summary" style="font-size: 11px; color: #2563eb; margin-bottom: 4px;"></div>
@@ -4258,7 +4258,7 @@ const app = {
                 if (filterVal !== 'all' && targetTypes.includes(charInfo.type)) filterTypeScore += finalCharScore;
                 if (search.code && c.code === search.code) searchHit = c;
                 const typeOk = filterVal === 'all' || targetTypes.includes(charInfo.type) || (search.code && c.code === search.code);
-                if (typeOk && c.level >= levelMin && (!exOnly || charInfo.exZone)) {
+                if (typeOk && c.level >= levelMin) {
                     filteredChars.push(c);
                     dynamicScore += finalCharScore;
                 }
@@ -4278,7 +4278,8 @@ const app = {
             visibleMembers = processedMembers.filter(m => m.searchHit && m.searchHit.level >= levelMin);
             if (summary) summary.textContent = `「${charDB[search.code].name}」${levelMin ? (levelMin === 6 ? ' 초각성' : ` ${levelMin}레벨 이상`) : ''} 보유 멤버: ${visibleMembers.length}명`;
         } else if (exOnly) {
-            visibleMembers = processedMembers.filter(m => m.chars.length > 0);
+            // EX존 체크: 지금 필터 안에서 EX존 캐릭터를 가진 멤버만, 그 멤버의 해당 캐릭터는 전부 표시
+            visibleMembers = processedMembers.filter(m => m.chars.some(c => charDB[c.code] && charDB[c.code].exZone));
             if (summary) summary.textContent = `EX존 캐릭터 보유 멤버: ${visibleMembers.length}명`;
         } else if (search.raw && summary) {
             summary.textContent = search.candidates ? `이름이 겹치는 캐릭터가 ${search.candidates}개예요. 목록에서 골라 주세요.` : '찾는 캐릭터가 없어요.';
