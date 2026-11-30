@@ -1201,15 +1201,8 @@ function calculateRosterScore_(roster, byCode) {
   return total;
 }
 
-function computeSpecTierCutoffs_(memberData, headers, byCode) {
-  const scores = [];
-  for (let i = 1; i < memberData.length; i++) {
-    const row = memberData[i];
-    if (!String(row[headers.User_ID] || "").trim()) continue;
-    const score = calculateRosterScore_(sanitizeStoredRoster_(row[headers.Roster_JSON]), byCode);
-    if (score > 0) scores.push(score);
-  }
-  scores.sort(function(a, b) { return b - a; });
+function cutoffsFromScores_(scores) {
+  scores = scores.filter(function(score) { return score > 0; }).sort(function(a, b) { return b - a; });
   const cutoffs = { total: scores.length };
   PMEX_SPEC_TIER_RATIOS.forEach(function(pair) {
     if (!scores.length) { cutoffs[pair[0]] = null; return; }
@@ -1219,9 +1212,50 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
   return cutoffs;
 }
 
+function currentBattleTypesSafe_() {
+  try {
+    const types = (getServerBattleConfig_() || {}).types;
+    return Array.isArray(types) ? types.filter(function(type) { return PMEX_TYPE_KEYS.indexOf(type) >= 0; }) : [];
+  } catch (ignore) { return []; }
+}
+
+// Overall cutoffs plus display-only cutoffs per type and for the current battle types.
+function computeSpecTierCutoffs_(memberData, headers, byCode) {
+  const battleTypes = currentBattleTypesSafe_();
+  const overall = [], battle = [], perType = {};
+  PMEX_TYPE_KEYS.forEach(function(type) { perType[type] = []; });
+  for (let i = 1; i < memberData.length; i++) {
+    const row = memberData[i];
+    if (!String(row[headers.User_ID] || "").trim()) continue;
+    const roster = sanitizeStoredRoster_(row[headers.Roster_JSON]);
+    const typeTotals = {};
+    let total = 0;
+    Object.keys(roster).forEach(function(code) {
+      const item = byCode[code];
+      if (!item) return;
+      const value = Number(item.finalScore || 0) * rosterMultiplier_(item, roster[code]);
+      total += value;
+      typeTotals[item.type] = (typeTotals[item.type] || 0) + value;
+    });
+    overall.push(total);
+    let battleTotal = 0;
+    Object.keys(typeTotals).forEach(function(type) {
+      if (perType[type]) perType[type].push(typeTotals[type]);
+      if (battleTypes.indexOf(type) >= 0) battleTotal += typeTotals[type];
+    });
+    battle.push(battleTotal);
+  }
+  const cutoffs = cutoffsFromScores_(overall);
+  cutoffs.byType = {};
+  PMEX_TYPE_KEYS.forEach(function(type) { cutoffs.byType[type] = cutoffsFromScores_(perType[type]); });
+  cutoffs.battle = cutoffsFromScores_(battle);
+  cutoffs.battle.types = battleTypes;
+  return cutoffs;
+}
+
 function getSpecTierCutoffs_(memberData, headers, byCode) {
   const cache = CacheService.getScriptCache();
-  const key = "PMEX_SPEC_CUTOFFS_" + getTierVersion_();
+  const key = "PMEX_SPEC_CUTOFFS_V2_" + getTierVersion_();
   const cached = cache.get(key);
   if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   if (!memberData) {
@@ -1255,7 +1289,7 @@ function refreshAllMemberTiers() {
     const h = headerMap_(data[0]);
     const byCode = tierListByCode_(getTierListCached_());
     const cutoffs = computeSpecTierCutoffs_(data, h, byCode);
-    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_V2_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
     const output = [];
     const gyms = {};
     let changed = 0;
