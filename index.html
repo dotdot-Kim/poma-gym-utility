@@ -189,6 +189,15 @@
         .char-icon-container { position: relative; width: 45px; height: 45px; border-radius: 8px; background: #ddd; flex-shrink: 0; display: inline-block; }
         .char-icon-container img.char-icon { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
         .char-icon-container img.mini-badge { position: absolute; bottom: -3px; left: -3px; width: 20px; height: 20px; z-index: 2; }
+        /* EX존 보유 캐릭터: 붉은 보라 테두리 + 작은 EX존 표시 */
+        .char-icon-container.exzone-frame { box-shadow: 0 0 0 2px #db2777, 0 0 6px rgba(219, 39, 119, 0.55); }
+        .char-icon-container .exzone-tag { position: absolute; top: -4px; right: -4px; z-index: 3; background: #db2777; color: #fff; font-size: 8px; font-weight: 900; line-height: 1; padding: 2px 3px; border-radius: 4px; }
+        .roster-more-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 45px; height: 45px; border-radius: 8px; background: #e2e8f0; color: #475569; font-size: 0.75rem; font-weight: 800; flex-shrink: 0; }
+        .candy-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+        .candy-row img { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+        .candy-row input { margin: 0; width: 110px; text-align: right; }
+        .candy-chip { display: inline-flex; align-items: center; gap: 3px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 2px 8px 2px 3px; font-size: 0.78rem; font-weight: 700; color: #334155; }
+        .candy-chip img { width: 20px; height: 20px; object-fit: contain; }
 
         /* 멤버 로스터 행 */
         .roster-row { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; cursor: pointer; }
@@ -1370,13 +1379,17 @@
                 <div class="widget-half" onclick="app.switchView('view-tierlist');">🏆 집단지성 티어리스트</div>
             </div>
 
+            <div class="widget-row">
+                <div class="widget-half" style="flex: 1 1 100%;" onclick="app.openCandyModal()">🍬 내 사탕 보유 개수 <span id="home-candy-summary" style="font-size: 0.8em; opacity: 0.8;"></span></div>
+            </div>
+
         </div>
     </div>
 
     <div id="view-roster" class="view">
         <div style="display: flex; gap: 6px; margin-bottom: 12px; height: 42px; width: 100%;">
-            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-strategy')">전략</button>
             <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white; cursor: default;">멤버</button>
+            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-strategy')">전략</button>
             <button class="btn-secondary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1e3a8a; color: white;" onclick="app.switchView('view-tickets')">티켓</button>
             <button class="btn-secondary" style="width: auto; height: 100%; padding: 0 6px; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; white-space: nowrap; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #394159; color: white;" onclick="app.switchView('view-home')">◀ 돌아가기</button>
         </div>
@@ -1411,14 +1424,27 @@
             <option value="Type_Fairy">페어리 타입</option>
         </select>
 
-        <p style="font-size: 11px; color: gray; margin-bottom: 10px;">* 멤버 이름 터치 시 필터링된 전체 보유 캐릭터 팝업 출력</p>
+        <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+            <input type="text" id="roster-char-search" list="roster-char-options" autocomplete="off" placeholder="🔍 보유 캐릭터로 찾기 (이름)" style="flex: 1; margin: 0;" onchange="app.renderRosterList()" oninput="app.onRosterCharSearchInput()">
+            <select id="roster-level-filter" onchange="app.renderRosterList()" style="width: auto; margin: 0;">
+                <option value="0">모든 레벨</option>
+                <option value="2">2레벨↑</option>
+                <option value="3">3레벨↑</option>
+                <option value="4">4레벨↑</option>
+                <option value="5">5레벨↑</option>
+                <option value="6">초각성</option>
+            </select>
+        </div>
+        <datalist id="roster-char-options"></datalist>
+        <div id="roster-filter-summary" style="font-size: 11px; color: #2563eb; margin-bottom: 4px;"></div>
+        <p style="font-size: 11px; color: gray; margin-bottom: 10px;">* 멤버 이름 터치 시 필터링된 전체 보유 캐릭터와 사탕 개수 팝업 출력 · <span style="color:#db2777; font-weight:bold;">EX존</span>·초각성 캐릭터가 앞에 표시됩니다</p>
         <div id="roster-list-container"></div>
     </div>
 
     <div id="view-strategy" class="view">
         <div style="display: flex; gap: 6px; margin-bottom: 12px; height: 42px; width: 100%;">
-            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white; cursor: default;">전략</button>
             <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-roster')">멤버</button>
+            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white; cursor: default;">전략</button>
             <button class="btn-secondary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1e3a8a; color: white;" onclick="app.switchView('view-tickets')">티켓</button>
             <button class="btn-secondary" style="width: auto; height: 100%; padding: 0 6px; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; white-space: nowrap; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #394159; color: white;" onclick="app.switchView('view-home')">◀ 돌아가기</button>
         </div>
@@ -1469,8 +1495,8 @@
     
     <div id="view-tickets" class="view">
         <div style="display: flex; gap: 6px; margin-bottom: 12px; height: 42px; width: 100%;">
-            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-strategy')">전략</button>
             <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-roster')">멤버</button>
+            <button class="btn-primary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1a1a2e; color: white;" onclick="app.switchView('view-strategy')">전략</button>
             <button class="btn-secondary" style="flex: 1; height: 100%; padding: 0; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1; background-color: #1e3a8a; color: white; cursor: default;">티켓</button>
             <button class="btn-secondary" style="width: auto; height: 100%; padding: 0 6px; margin: 0; font-size: 0.85rem; font-weight: bold; border-radius: 8px; white-space: nowrap; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: none; line-height: 1;" onclick="app.switchView('view-home')">◀ 돌아가기</button>
         </div>
@@ -1480,6 +1506,16 @@
                 <h3 style="margin:0; font-size:1.1rem; font-weight:800;">체육관 티켓 현황</h3>
                 <span style="font-size:0.8rem; opacity:0.8;">매일 15:00 마다 3장 자동 지급</span>
             </div>
+            <select id="ticket-sort-select" onchange="app.ticketSortMode = this.value; app.renderTicketStatus();" style="width:auto; margin:0; padding:4px 6px; font-size:0.75rem; border-radius:6px; border:none; background:rgba(255,255,255,0.15); color:#fff;">
+                <option value="tickets" style="color:#000;">보유 티켓순</option>
+                <option value="score" style="color:#000;">스펙 점수순</option>
+            </select>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.68rem; color:#475569; margin:0 2px 8px;">
+            <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#dc2626;"></span> 0~2장</span>
+            <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#ea580c;"></span> 3~5장</span>
+            <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#1d4ed8;"></span> 6~8장</span>
+            <span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#15803d;"></span> 9장 이상</span>
         </div>
         
         <div id="ticket-status-list"></div>
@@ -1543,7 +1579,8 @@
 <div id="modal-user-detail" class="modal-overlay" onclick="app.closeModal('modal-user-detail')">
     <div class="modal-content" onclick="event.stopPropagation()">
         <h3 id="detail-user-name" style="margin-bottom: 5px;">유저 이름</h3>
-        <p id="detail-user-score" style="font-size:13px; color:#888888; margin-bottom: 15px; font-weight:bold;">스펙 점수: 0</p>
+        <p id="detail-user-score" style="font-size:13px; color:#888888; margin-bottom: 10px; font-weight:bold;">스펙 점수: 0</p>
+        <div id="detail-user-candies" style="display:flex; flex-wrap:wrap; gap:5px; justify-content:center; margin-bottom: 12px;"></div>
         <div id="detail-chars-grid" class="grid-chars"></div>
         <button class="btn-outline" style="margin-top: 20px;" onclick="app.closeModal('modal-user-detail')">닫기</button>
     </div>
@@ -1626,9 +1663,9 @@
             </div>
 
             <div class="opinion-input-wrapper" style="flex-shrink: 0; margin-top: 10px;">
-                <textarea id="input-my-opinion" maxlength="100" placeholder="공지에 대한 의견을 남겨주세요 (최대 100자)" oninput="app.updateOpinionCharCount()" style="height: 60px;"></textarea>
+                <textarea id="input-my-opinion" maxlength="300" placeholder="공지에 대한 의견을 남겨주세요 (최대 300자)" oninput="app.updateOpinionCharCount()" style="height: 60px;"></textarea>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 11px; color: gray;"><span id="opinion-char-count">0</span> / 100자</span>
+                    <span style="font-size: 11px; color: gray;"><span id="opinion-char-count">0</span> / 300자</span>
                     <button class="btn-accent" style="width: auto; padding: 6px 16px; margin: 0; font-size: 13px;" onclick="app.submitOpinion()">의견 등록</button>
                 </div>
             </div>
@@ -2046,6 +2083,18 @@
 </div>
 
 
+<div id="modal-candy" class="modal-overlay" onclick="app.closeModal('modal-candy')">
+    <div class="modal-content" style="max-width: 380px; max-height: 85vh; overflow-y: auto;" onclick="event.stopPropagation()">
+        <h3 style="margin-bottom: 4px;">🍬 내 사탕 보유 개수</h3>
+        <p style="font-size: 12px; color: #888; margin-bottom: 10px;">체육관 멤버들이 멤버 탭에서 볼 수 있어요.</p>
+        <div id="candy-input-list"></div>
+        <div style="display: flex; gap: 10px; margin-top: 14px;">
+            <button type="button" class="btn-outline" style="flex: 1; margin: 0;" onclick="app.closeModal('modal-candy')">취소</button>
+            <button type="button" class="btn-accent" style="flex: 1; margin: 0;" onclick="app.submitCandies()">저장</button>
+        </div>
+    </div>
+</div>
+
 <div id="modal-season-info" class="modal-overlay" onclick="app.closeModal('modal-season-info')">
     <div class="modal-content" style="max-width: 440px; width: 92%; max-height: 85vh; overflow-y: auto; padding: 18px; background: #1e293b; color: white; text-align: left;" onclick="event.stopPropagation()">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 2px solid #334155; padding-bottom: 10px;">
@@ -2097,7 +2146,7 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbwfpt4ZEV2F_qyiEi8mc3U2D2GC2Wfvv3Y5YQDIpNnUnb8VFxDPG-4wZrVKD8ngS9fDwQ/exec";
-const APP_VERSION = "3.0.6";
+const APP_VERSION = "3.0.7";
 const CHAR_FALLBACK_ICON = "icons/C000.png";
 
 // Ordinary cache/auth failures retain this page's values; operation receipts must be durable.
@@ -2181,7 +2230,7 @@ const app = {
         'resetPin', 'leaveGym', 'transferGym', 'deleteMember', 'kickMember',
         'reissueGymCode', 'submitOpinion', 'deleteOpinion', 'updateNotice',
         'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets',
-        'adminResetMemberPin', 'renameGym'
+        'adminResetMemberPin', 'renameGym', 'updateCandies'
     ]),
 
     // 얇아진 스티키 바에서 필터창 열고 닫기
@@ -2484,7 +2533,7 @@ const app = {
             charDB[char.charCode] = {
                 name: char.name, nameKr: char.name, type: char.type,
                 valueScore: char.finalScore, exUnlockable: !!char.exUnlockable,
-                isEX: !!char.exUnlockable, tag: char.tag || ''
+                isEX: !!char.exUnlockable, tag: char.tag || '', exZone: !!char.exZone
             };
         });
         return charDB;
@@ -2784,6 +2833,27 @@ const app = {
             else if (level >= 5) mult = 3.1;
         }
         return mult;
+    },
+
+    // 멤버 한 명의 스펙 점수 (캐릭터 밸류 × 레벨 배율 합계)
+    memberSpecScore(m) {
+        if (!m) return 0;
+        const roster = m.roster || {};
+        const charDB = (this.gymData && this.gymData.charDB) || {};
+        let score = 0;
+        Object.keys(roster).forEach(code => {
+            const lvl = roster[code];
+            if (lvl && charDB[code]) score += (charDB[code].valueScore || 0) * this.getMultiplier(charDB[code], lvl);
+        });
+        return score;
+    },
+
+    // 티켓 수량별 색상 (0~2 빨강, 3~5 주황, 6~8 파랑, 9+ 초록)
+    ticketColorStyle(count) {
+        if (count <= 2) return { bg: '#fef2f2', border: '#fecaca', label: '#ef4444', value: '#dc2626' };
+        if (count <= 5) return { bg: '#fff7ed', border: '#fed7aa', label: '#f97316', value: '#ea580c' };
+        if (count <= 8) return { bg: '#eff6ff', border: '#bfdbfe', label: '#3b82f6', value: '#1d4ed8' };
+        return { bg: '#f0fdf4', border: '#bbf7d0', label: '#22c55e', value: '#15803d' };
     },
 
     // [신규] 총 스펙 점수에 따라 자동으로 티어를 판독하는 함수
@@ -3092,7 +3162,7 @@ const app = {
                     if (m && m.userId && String(m.userId) !== String(this.session.userId)) {
                         const option = document.createElement('option');
                         option.value = m.userId;
-                        option.textContent = m.name || m.userId;
+                        option.textContent = `${m.name || m.userId} (스펙 ${Math.round(this.memberSpecScore(m)).toLocaleString()}점)`;
                         option.dataset.name = m.name || m.userId;
                         selectEl.appendChild(option);
                         selectableCount++;
@@ -3174,13 +3244,25 @@ const app = {
         const safeCode = /^C\d{3}$/.test(String(charCode || '').toUpperCase()) ? String(charCode).toUpperCase() : 'C000';
         charImg.src = safeCode === 'C000' ? CHAR_FALLBACK_ICON : `./icons/${safeCode}.png`;
         charImg.className = 'char-icon';
+        charImg.loading = 'lazy';
+        charImg.decoding = 'async';
         charImg.onerror = () => this.applyCharacterIconFallback(charImg);
         container.appendChild(charImg);
+
+        const charMeta = this.gymData && this.gymData.charDB && this.gymData.charDB[safeCode];
+        if (charMeta && charMeta.exZone) {
+            container.classList.add('exzone-frame');
+            const tag = document.createElement('span');
+            tag.className = 'exzone-tag';
+            tag.textContent = 'EX존';
+            container.appendChild(tag);
+        }
 
         if (level >= 1 && level <= 5) {
             const badgeImg = document.createElement('img');
             badgeImg.src = `./icons/badges/lvl${level}.png`;
             badgeImg.className = 'mini-badge';
+            badgeImg.decoding = 'async';
             container.appendChild(badgeImg);
         } else if (level === 6) {
             const exImg = document.createElement('img');
@@ -3535,6 +3617,7 @@ const app = {
 
         // 기존 하드코딩 배너 로직 삭제하고, 새 통합 위젯 함수 호출
         this.updateHomeBattleWidget();
+        this.updateHomeCandySummary();
 
         // JSON으로 받은 내 로스터(보유 현황)를 배열 형태로 변환
         let displayChars = (myData && myData.roster) ? Object.keys(myData.roster).map(k => ({ code: k, level: myData.roster[k] })) : [];
@@ -4070,33 +4153,73 @@ const app = {
         this.renderRosterList();
     },
 
-    // [수정] 체육관 멤버 리스트 렌더링 (대표캐릭터 제거, 이름+회색점수 / 오른쪽 티어아이콘 구조)
+    // 멤버 탭: 캐릭터 이름 → 코드 찾기 (정확히 일치하는 이름이나 코드만)
+    resolveRosterCharSearch() {
+        const input = document.getElementById('roster-char-search');
+        const raw = input ? input.value.trim() : '';
+        if (!raw) return { code: '', raw: '' };
+        const charDB = (this.gymData && this.gymData.charDB) || {};
+        const upper = raw.toUpperCase();
+        if (/^C\d{3}$/.test(upper) && charDB[upper]) return { code: upper, raw };
+        const exact = Object.keys(charDB).find(code => (charDB[code].name || '') === raw);
+        if (exact) return { code: exact, raw };
+        const partial = Object.keys(charDB).filter(code => (charDB[code].name || '').includes(raw));
+        return { code: partial.length === 1 ? partial[0] : '', raw, candidates: partial.length };
+    },
+
+    onRosterCharSearchInput() {
+        clearTimeout(this.rosterSearchTimer);
+        this.rosterSearchTimer = setTimeout(() => this.renderRosterList(), 250);
+    },
+
+    fillRosterCharOptions() {
+        const list = document.getElementById('roster-char-options');
+        const charDB = (this.gymData && this.gymData.charDB) || {};
+        const key = Object.keys(charDB).length;
+        if (!list || this.rosterCharOptionsKey === key) return;
+        this.rosterCharOptionsKey = key;
+        list.replaceChildren(...Object.keys(charDB).sort().map(code => {
+            const option = document.createElement('option');
+            option.value = charDB[code].name || code;
+            return option;
+        }));
+    },
+
+    // 캐릭터 정렬: EX존 → 초각성 → 스펙 점수 높은 순
+    sortRosterChars(chars, pinnedCode) {
+        const charDB = (this.gymData && this.gymData.charDB) || {};
+        const weight = c => (c.code === pinnedCode ? 4 : 0) + (charDB[c.code] && charDB[c.code].exZone ? 2 : 0) + (c.level === 6 ? 1 : 0);
+        const score = c => (charDB[c.code]?.valueScore || 0) * this.getMultiplier(charDB[c.code], c.level);
+        return chars.sort((a, b) => (weight(b) - weight(a)) || (score(b) - score(a)));
+    },
+
+    // [수정] 체육관 멤버 리스트 렌더링: 행마다 아이콘은 일부만 그리고(+N), 전체는 상세 팝업에서 봅니다.
+    ROSTER_ROW_ICON_LIMIT: 14,
     renderRosterList() {
         const filterVal = document.getElementById('roster-filter') ? document.getElementById('roster-filter').value : 'all';
+        const levelMin = Number.parseInt((document.getElementById('roster-level-filter') || {}).value, 10) || 0;
         const container = document.getElementById('roster-list-container');
+        const summary = document.getElementById('roster-filter-summary');
         if (!container) return;
         container.innerHTML = '';
+        if (summary) summary.textContent = '';
 
-        // 체육관 멤버 데이터가 아예 없는 경우 방어막
         if (!this.gymData || !this.gymData.members || this.gymData.members.length === 0) {
             container.innerHTML = `<div style="text-align:center; padding:30px; color:#8d99ae;">체육관 멤버 정보가 없습니다.</div>`;
             return;
         }
+        this.fillRosterCharOptions();
+        const search = this.resolveRosterCharSearch();
+        const charDB = this.gymData.charDB || {};
 
         let targetTypes = [];
-        // [수정 1] currentBattle 대신 battleConfig 바라보게 수정
-        if (filterVal === 'battle' && this.battleConfig && this.battleConfig.types) {
-            targetTypes = this.battleConfig.types;
-        } else if (filterVal !== 'all') {
-            targetTypes = [filterVal];
-        }
+        if (filterVal === 'battle' && this.battleConfig && this.battleConfig.types) targetTypes = this.battleConfig.types;
+        else if (filterVal !== 'all') targetTypes = [filterVal];
 
         const processedMembers = this.gymData.members.map(member => {
-            let totalScore = 0;   
-            let dynamicScore = 0; 
-            let filteredChars = [];
-            
-            // 🌟 member.roster 객체 기반으로 userChars 즉시 생성 (로스터 저장 시 0초 만에 갱신)
+            let totalScore = 0;
+            let dynamicScore = 0;
+            const filteredChars = [];
             let userChars = [];
             if (member.roster && Object.keys(member.roster).length > 0) {
                 userChars = Object.keys(member.roster).map(code => {
@@ -4107,75 +4230,61 @@ const app = {
             } else {
                 userChars = member.chars || [];
             }
-            
+            let searchHit = null;
             userChars.forEach(c => {
-                let charInfo = this.gymData.charDB ? this.gymData.charDB[c.code] : null;
-                if (charInfo) {
-                    let baseScore = charInfo.valueScore || 0;
-                    let levelMultiplier = this.getMultiplier(charInfo, c.level);
-                    let finalCharScore = baseScore * levelMultiplier;
-
-                    // 1. 무슨 필터를 걸든 일단 전체 점수통에 무조건 합산 (티어 판독용)
-                    totalScore += finalCharScore;
-
-                    // 2. 필터 조건에 맞을 때만 화면 노출용 점수통에 합산
-                    if (filterVal === 'all' || targetTypes.includes(charInfo.type)) {
-                        filteredChars.push(c);
-                        dynamicScore += finalCharScore;
-                    }
+                const charInfo = charDB[c.code];
+                if (!charInfo) return;
+                const finalCharScore = (charInfo.valueScore || 0) * this.getMultiplier(charInfo, c.level);
+                totalScore += finalCharScore;
+                if (search.code && c.code === search.code) searchHit = c;
+                const typeOk = filterVal === 'all' || targetTypes.includes(charInfo.type) || (search.code && c.code === search.code);
+                if (typeOk && c.level >= levelMin) {
+                    filteredChars.push(c);
+                    dynamicScore += finalCharScore;
                 }
             });
-
-            // ★ 알아낸 전체 점수로 자동 승급 뱃지 부여
-            let autoTier = this.getTierByScore(totalScore);
-
             return {
                 name: member.name,
-                tier: autoTier, 
+                candies: member.candies || {},
+                tier: this.getTierByScore(totalScore),
                 score: dynamicScore.toFixed(1),
-                chars: filteredChars.sort((a, b) => {
-                    let aScore = (this.gymData.charDB[a.code]?.valueScore || 0) * this.getMultiplier(this.gymData.charDB[a.code], a.level);
-                    let bScore = (this.gymData.charDB[b.code]?.valueScore || 0) * this.getMultiplier(this.gymData.charDB[b.code], b.level);
-                    return bScore - aScore;
-                })
+                searchHit,
+                chars: this.sortRosterChars(filteredChars, search.code)
             };
         });
 
-        processedMembers.sort((a, b) => b.score - a.score);
+        let visibleMembers = processedMembers;
+        if (search.code) {
+            visibleMembers = processedMembers.filter(m => m.searchHit && m.searchHit.level >= levelMin);
+            if (summary) summary.textContent = `「${charDB[search.code].name}」${levelMin ? (levelMin === 6 ? ' 초각성' : ` ${levelMin}레벨 이상`) : ''} 보유 멤버: ${visibleMembers.length}명`;
+        } else if (search.raw && summary) {
+            summary.textContent = search.candidates ? `이름이 겹치는 캐릭터가 ${search.candidates}개예요. 목록에서 골라 주세요.` : '찾는 캐릭터가 없어요.';
+        }
+        visibleMembers.sort((a, b) => b.score - a.score);
 
-        processedMembers.forEach(member => {
-            // [수정 2] 로스터가 0개여도 return(종료)하지 않고 카드는 그려주도록 수정!
-            
+        const frag = document.createDocumentFragment();
+        visibleMembers.forEach(member => {
             const row = document.createElement('div');
             row.className = 'roster-row';
-            // 로스터가 있을 때만 클릭 시 상세 모달 열기
-            if (member.chars.length > 0) {
-                row.onclick = () => this.openUserDetailModal(member.name, member.score, member.chars);
-            }
+            row.onclick = () => this.openUserDetailModal(member.name, member.score, member.chars, member.candies);
 
             const leftDiv = document.createElement('div');
             leftDiv.className = 'roster-left';
-            
-            // --- [기존 이름 압축 및 뱃지 로직 완벽 유지] ---
             const tierInfo = this.getTierInfo(member.tier);
-            
             let nameWidth = 0;
             for (let i = 0; i < member.name.length; i++) {
-                let code = member.name.charCodeAt(i);
-                if (code > 127) nameWidth += 2.0; // 한글
-                else if (code >= 65 && code <= 90) nameWidth += 1.6; // 영어 대문자
-                else nameWidth += 1.2; // 영어 소문자, 숫자
+                const code = member.name.charCodeAt(i);
+                if (code > 127) nameWidth += 2.0;
+                else if (code >= 65 && code <= 90) nameWidth += 1.6;
+                else nameWidth += 1.2;
             }
-            
-            const threshold = 10.0; 
+            const threshold = 10.0;
             let scaleRatio = 1.0;
             let boxWidth = "100%";
-            
             if (nameWidth > threshold) {
                 scaleRatio = (threshold / nameWidth).toFixed(3);
                 boxWidth = `${(100 / scaleRatio).toFixed(1)}%`;
             }
-            
             leftDiv.innerHTML = `
                 <div class="roster-info-text">
                     <div class="roster-name" style="width: ${boxWidth}; transform: scaleX(${scaleRatio});">${member.name}</div>
@@ -4185,33 +4294,132 @@ const app = {
                     <img src="./icons/badges/${tierInfo.img}" class="tier-icon" alt="${tierInfo.name}">
                 </div>
             `;
-            // --- [기존 로직 끝] ---
 
             const rightDiv = document.createElement('div');
             rightDiv.className = 'roster-right';
-            
-            // [수정 2-2] 캐릭터가 있으면 그리고, 없으면 안내 문구 띄우기
             if (member.chars.length > 0) {
-                member.chars.forEach(c => {
-                    rightDiv.appendChild(this.createCharIcon(c.code, c.level));
-                });
+                member.chars.slice(0, this.ROSTER_ROW_ICON_LIMIT).forEach(c => rightDiv.appendChild(this.createCharIcon(c.code, c.level)));
+                const rest = member.chars.length - this.ROSTER_ROW_ICON_LIMIT;
+                if (rest > 0) {
+                    const more = document.createElement('span');
+                    more.className = 'roster-more-chip';
+                    more.textContent = `+${rest}`;
+                    rightDiv.appendChild(more);
+                }
             } else {
-                rightDiv.innerHTML = `<span style="color:#94a3b8; font-size:0.8rem; white-space:nowrap;">등록된 로스터가 없습니다.</span>`;
+                rightDiv.innerHTML = `<span style="color:#94a3b8; font-size:0.8rem; white-space:nowrap;">해당하는 캐릭터가 없습니다.</span>`;
             }
-
             row.appendChild(leftDiv);
             row.appendChild(rightDiv);
-            container.appendChild(row);
+            frag.appendChild(row);
+        });
+        if (!visibleMembers.length) {
+            container.innerHTML = `<div style="text-align:center; padding:30px; color:#8d99ae;">조건에 맞는 멤버가 없습니다.</div>`;
+            return;
+        }
+        container.appendChild(frag);
+    },
+
+    CANDY_TYPES: [
+        { key: 'yellow', name: '노랑 사탕', file: 'Yellow.png' },
+        { key: 'attack', name: '어태커 사탕', file: 'Attack.png' },
+        { key: 'tech', name: '테크 사탕', file: 'Tech.png' },
+        { key: 'support', name: '서포트 사탕', file: 'Support.png' },
+        { key: 'speed', name: '스피드 사탕', file: 'Speed.png' },
+        { key: 'field', name: '필드 사탕', file: 'Field.png' },
+        { key: 'awaken', name: '초각성 사탕', file: 'S_Awa.png' }
+    ],
+
+    renderCandyChips(target, candies) {
+        if (!target) return;
+        target.replaceChildren();
+        const source = candies || {};
+        const owned = this.CANDY_TYPES.filter(t => Number(source[t.key]) > 0);
+        if (!owned.length) {
+            const empty = document.createElement('span');
+            empty.style.cssText = 'font-size:12px; color:#94a3b8;';
+            empty.textContent = '🍬 등록된 사탕 정보가 없습니다.';
+            target.appendChild(empty);
+            return;
+        }
+        owned.forEach(t => {
+            const chip = document.createElement('span');
+            chip.className = 'candy-chip';
+            chip.title = t.name;
+            const img = document.createElement('img');
+            img.src = `./icons/candy/${t.file}`; img.alt = t.name;
+            chip.append(img, document.createTextNode(Number(source[t.key]).toLocaleString()));
+            target.appendChild(chip);
         });
     },
 
-    openUserDetailModal(userName, score, charsArray) {
+    openUserDetailModal(userName, score, charsArray, candies) {
         document.getElementById('detail-user-name').innerText = userName + " 님의 로스터";
         document.getElementById('detail-user-score').innerText = `필터 적용 스펙 점수: ★ ${score}`;
+        this.renderCandyChips(document.getElementById('detail-user-candies'), candies);
         const grid = document.getElementById('detail-chars-grid');
         grid.innerHTML = '';
-        charsArray.forEach(c => { grid.appendChild(this.createCharIcon(c.code, c.level)); });
+        const frag = document.createDocumentFragment();
+        charsArray.forEach(c => { frag.appendChild(this.createCharIcon(c.code, c.level)); });
+        grid.appendChild(frag);
         this.openModal('modal-user-detail');
+    },
+
+    myCandies() {
+        const me = this.gymData && this.gymData.currentUser;
+        return (me && me.candies) || {};
+    },
+
+    updateHomeCandySummary() {
+        const el = document.getElementById('home-candy-summary');
+        if (!el) return;
+        const total = this.CANDY_TYPES.reduce((sum, t) => sum + (Number(this.myCandies()[t.key]) || 0), 0);
+        el.textContent = total > 0 ? `(총 ${total.toLocaleString()}개)` : '(미등록)';
+    },
+
+    openCandyModal() {
+        const list = document.getElementById('candy-input-list');
+        if (!list) return;
+        const current = this.myCandies();
+        list.replaceChildren(...this.CANDY_TYPES.map(t => {
+            const row = document.createElement('div');
+            row.className = 'candy-row';
+            const img = document.createElement('img');
+            img.src = `./icons/candy/${t.file}`; img.alt = '';
+            const label = document.createElement('div');
+            label.style.cssText = 'flex:1; font-weight:700; font-size:0.9rem;';
+            label.textContent = t.name;
+            const input = document.createElement('input');
+            input.type = 'number'; input.inputMode = 'numeric'; input.min = '0'; input.max = '999999'; input.step = '1';
+            input.id = `candy-input-${t.key}`;
+            input.placeholder = '0';
+            input.value = Number(current[t.key]) > 0 ? String(current[t.key]) : '';
+            row.append(img, label, input);
+            return row;
+        }));
+        this.openModal('modal-candy');
+    },
+
+    async submitCandies() {
+        const candies = {};
+        for (const t of this.CANDY_TYPES) {
+            const el = document.getElementById(`candy-input-${t.key}`);
+            const raw = el ? el.value.trim() : '';
+            const n = raw === '' ? 0 : Number(raw);
+            if (!Number.isInteger(n) || n < 0 || n > 999999) return alert(`${t.name} 개수는 0~999,999 사이 숫자로 입력해 주세요.`);
+            candies[t.key] = n;
+        }
+        const res = await this.api('updateCandies', { candies });
+        if (!res) return;
+        const saved = res.candies || {};
+        const me = this.gymData && this.gymData.currentUser;
+        if (me) me.candies = saved;
+        const inList = this.gymData && Array.isArray(this.gymData.members) && this.gymData.members.find(m => me && m.userId === me.userId);
+        if (inList) inList.candies = saved;
+        if (res.dataVersion !== undefined) this.dataVersion = null;
+        this.updateHomeCandySummary();
+        this.closeModal('modal-candy');
+        this.showToast ? this.showToast('🍬 사탕 개수를 저장했어요.') : alert('사탕 개수를 저장했어요.');
     },
 
     async submitCreateGym() {
@@ -4550,7 +4758,7 @@ const app = {
         const opinion = input ? input.value.trim() : '';
 
         if (!opinion) return alert("의견을 입력해주세요.");
-        if (opinion.length > 100) return alert("의견은 최대 100자까지만 작성 가능합니다.");
+        if (opinion.length > 300) return alert("의견은 최대 300자까지만 작성 가능합니다.");
 
         const res = await this.api('submitOpinion', { opinion });
         if (res) {
@@ -4889,7 +5097,10 @@ const app = {
         try {
             const res = await fetch(`./battle_config.json?v=${Math.floor(Date.now() / 60000)}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const config = this.sanitizeBattleConfig(await res.json());
+            const rawConfig = await res.json();
+            const normal = Number.parseInt(rawConfig && rawConfig.normalRounds, 10);
+            if (Number.isInteger(normal) && normal >= 1 && normal <= 20) this.normalRoundCount = normal;
+            const config = this.sanitizeBattleConfig(rawConfig);
             if (!this.serverBattleRulesAt) this.battleConfig = config;
         } catch (e) {
             console.warn("battle_config.json 로드 실패.");
@@ -4909,11 +5120,8 @@ const app = {
 
     // 2. 홈 배틀 위젯 클릭 시 똑똑한 라우팅 (전략 탭 우선 노출)
     enterOngoingBattle() {
-        if (this.battleConfig && this.battleConfig.isActive) {
-            this.switchView('view-strategy');
-        } else {
-            this.switchView('view-roster');
-        }
+        // 멤버 탭을 먼저 보여 줍니다. 배틀 중이면 배틀 타입 필터로 엽니다.
+        this.openRosterView();
     },
 
     // 스마트 티켓 자동 산출 (현재 누적분 + 미래 획득 예정분)
@@ -5282,6 +5490,14 @@ const app = {
         }
     },
 
+    // 라운드 표기: 일반 라운드(기본 1~3) 다음부터 "엑스트라 N라운드"
+    normalRoundCount: 3,
+    roundLabel(round) {
+        const r = Number.parseInt(round, 10) || 1;
+        const normal = this.normalRoundCount || 3;
+        return r <= normal ? `${r}라운드` : `엑스트라 ${r - normal}라운드`;
+    },
+
     // 라운드 선택기(드롭다운) 그리기
     renderRoundSelector() {
         const selector = document.getElementById('round-selector');
@@ -5295,7 +5511,7 @@ const app = {
         
         // 제목 아랫쪽 현재 라운드 텍스트 갱신
         if (roundText) {
-            roundText.innerText = `현재 라운드: ${actualRound} 라운드`;
+            roundText.innerText = `현재 라운드: ${this.roundLabel(actualRound)}`;
         }
 
         // 10라운드 도달 시 20라운드까지 확장, 아니면 15라운드까지
@@ -5306,7 +5522,7 @@ const app = {
             for (let i = 1; i <= maxRound; i++) {
                 const isCurrent = (i === actualRound);
                 const isPast = (i < actualRound);
-                const label = `${i} 라운드 ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
+                const label = `${this.roundLabel(i)} ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
                 optionsHtml += `<option value="${i}" ${i === parseInt(this.viewingRound) ? 'selected' : ''}>${label}</option>`;
             }
             selector.innerHTML = optionsHtml;
@@ -5371,11 +5587,11 @@ const app = {
             const nextActionHtml = displayRound < 20 ? `
                 <div style="font-size: 0.78rem; color: #ecfdf5; margin-bottom: 10px;">모든 보스가 격파되었습니다. 다음 라운드로 진행하세요!</div>
                 <button onclick="app.goToNextRound(${nextRoundNum})" style="background: #ffffff; color: #047857; font-weight: 900; border: none; padding: 10px 20px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
-                    ${nextRoundNum} 라운드로 이동
+                    ${this.roundLabel(nextRoundNum)}로 이동
                 </button>` : `<div style="font-size: 0.78rem; color: #ecfdf5;">최종 라운드가 완료되었습니다.</div>`;
             html += `
                 <div style="background: linear-gradient(135deg, #059669, #10b981); color: white; padding: 15px; border-radius: 12px; margin-bottom: 15px; text-align: center; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
-                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">🎉 ${displayRound} 라운드 완파 (ALL CLEAR)</div>
+                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">🎉 ${this.roundLabel(displayRound)} 완파 (ALL CLEAR)</div>
                     ${nextActionHtml}
                 </div>
             `;
@@ -6217,34 +6433,27 @@ const app = {
             return;
         }
 
-        // 1. 멤버 종합 스펙 점수 정렬
-        const getMemberScore = (m) => {
-            if (m.totalSpecScore !== undefined) return m.totalSpecScore;
-            if (m.specScore !== undefined) return m.specScore;
-            let score = 0;
-            const roster = m.roster || {};
-            const charDB = (this.gymData && this.gymData.charDB) || {};
-            Object.keys(roster).forEach(code => {
-                const lvl = roster[code];
-                if (lvl && charDB[code]) {
-                    const base = charDB[code].valueScore || 0;
-                    const mult = (typeof this.getMultiplier === 'function') ? this.getMultiplier(charDB[code], lvl) : 1;
-                    score += base * mult;
-                }
-            });
-            return score;
-        };
-        memberList.sort((a, b) => getMemberScore(b) - getMemberScore(a));
-
         // 🌟 [핵심 수정 1] 낡은 계산식 제거! 오직 getSmartTickets() 하나로 대통합!
         const smartTickets = (typeof this.getSmartTickets === 'function') ? this.getSmartTickets() : { current: 12, future: 0 };
         const totalIssuedTickets = smartTickets.current; 
         const futureTicketText = "+" + smartTickets.future + "장";
 
+        // 정렬: 보유 티켓순(기본) 또는 스펙 점수순
+        const scoreOf = new Map(memberList.map(m => [m.userId, this.memberSpecScore(m)]));
+        const ticketsOf = m => Math.max(0, totalIssuedTickets - (m.usedTickets || 0));
+        const sortMode = this.ticketSortMode === 'score' ? 'score' : 'tickets';
+        const sortSelect = document.getElementById('ticket-sort-select');
+        if (sortSelect) sortSelect.value = sortMode;
+        memberList.sort((a, b) => sortMode === 'tickets'
+            ? (ticketsOf(b) - ticketsOf(a)) || (scoreOf.get(b.userId) - scoreOf.get(a.userId))
+            : (scoreOf.get(b.userId) - scoreOf.get(a.userId)));
+
         let html = '';
         memberList.forEach(m => {
             const used = m.usedTickets || 0; 
             const currentTickets = Math.max(0, totalIssuedTickets - used);
+            const tc = this.ticketColorStyle(currentTickets);
+            const specText = Math.round(scoreOf.get(m.userId) || 0).toLocaleString();
 
             const isMeOrAdmin = m.userId === this.session.userId || (this.isAdminMode && this.isAdminTokenFresh(this.adminToken));
             
@@ -6258,12 +6467,15 @@ const app = {
             html += `
                 <div style="display:flex; justify-content:space-between; align-items:stretch; background:white; padding-left:10px; padding-top:8px; padding-bottom:8px; padding-right:0px; border-radius:8px; border:1px solid #e2e8f0; margin-bottom:6px; gap:6px;">
                     
-                    <div style="font-weight:800; font-size:0.88rem; color:#1e293b; width:78px; min-width:78px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center;">${m.name}</div>
+                    <div style="width:78px; min-width:78px; display:flex; flex-direction:column; justify-content:center; overflow:hidden;">
+                        <div style="font-weight:800; font-size:0.88rem; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.name}</div>
+                        <div style="font-size:0.6rem; color:#94a3b8; white-space:nowrap;">스펙 ${specText}</div>
+                    </div>
                     
                     <div style="display:flex; align-items:stretch; gap:5px; flex:1; justify-content:center;">
-                        <div style="flex:1.2; background:#eff6ff; border:1px solid #bfdbfe; padding:4px 2px; border-radius:6px; text-align:center; display:flex; flex-direction:column; justify-content:center;">
-                            <span style="font-size:0.62rem; font-weight:bold; color:#3b82f6; display:block; line-height:1; margin-bottom:2px;">현재 보유</span>
-                            <span style="font-size:0.98rem; font-weight:900; color:#1d4ed8; line-height:1;">${currentTickets}장</span>
+                        <div style="flex:1.2; background:${tc.bg}; border:1px solid ${tc.border}; padding:4px 2px; border-radius:6px; text-align:center; display:flex; flex-direction:column; justify-content:center;">
+                            <span style="font-size:0.62rem; font-weight:bold; color:${tc.label}; display:block; line-height:1; margin-bottom:2px;">현재 보유</span>
+                            <span style="font-size:0.98rem; font-weight:900; color:${tc.value}; line-height:1;">${currentTickets}장</span>
                         </div>
 
                         <div style="flex:1.2; background:#f8fafc; border:1px solid #e2e8f0; padding:4px 2px; border-radius:6px; text-align:center; display:flex; flex-direction:column; justify-content:center;">
@@ -6953,7 +7165,7 @@ const app = {
             }
             
             if (isCleared) {
-                if (this.showToast) this.showToast(`🎉 라운드 클리어! ${newR} 라운드로 이동했습니다.`);
+                if (this.showToast) this.showToast(`🎉 라운드 클리어! ${this.roundLabel(newR)}로 이동했습니다.`);
                 const roundSelect = document.getElementById('round-selector');
                 if (roundSelect) roundSelect.value = newR;
             }
@@ -7084,7 +7296,7 @@ const app = {
     // 🌟 [Part 5] 라운드 클리어 축하 팝업 표시
     showRoundClearPopup(newRoundNum) {
         const roundText = document.getElementById('clear-round-num');
-        if (roundText) roundText.innerText = newRoundNum - 1; // 방금 깬 라운드(직전 라운드) 번호 표시
+        if (roundText) roundText.innerText = this.roundLabel(newRoundNum - 1); // 방금 깬 라운드(직전 라운드) 표시
         this.openModal('modal-round-clear');
     },
 

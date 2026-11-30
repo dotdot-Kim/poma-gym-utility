@@ -1,5 +1,5 @@
 /**
- * PMEX GYM APP backend v3.0.6
+ * PMEX GYM APP backend v3.0.7
  *
  * Script Properties:
  * TOKEN_SIGNING_KEY is generated automatically.
@@ -13,7 +13,7 @@
  * run setupStrategyOperationLog() in the editor once before deployment.
  */
 
-const PMEX_APP_VERSION = "3.0.6";
+const PMEX_APP_VERSION = "3.0.7";
 const PMEX_OPERATION_HEADERS = ["Operation_ID", "Actor_ID", "Gym_Code", "Payload_Hash", "Committed_At", "Result_JSON"];
 const PMEX_PENDING_ATOMIC_KEY = "PMEX_ATOMIC_PENDING";
 const PMEX_BACKUP_ROOT_FOLDER = "PMEX_GYM_APP_DATA";
@@ -24,7 +24,7 @@ const PMEX_CONFIG = Object.freeze({
   MAX_ACTIONS: 100,
   MAX_GYM_MEMBERS: 20,
   MAX_NOTICE_LENGTH: 200,
-  MAX_OPINION_LENGTH: 100,
+  MAX_OPINION_LENGTH: 300,
   STRATEGY_LOCK_MS: 2000,
   STRATEGY_FULL_READ_MAX_GYMS: 8, // Small sheets keep one values read; larger sheets use the A:B directory.
   MEMBERSHIP_LOCK_MS: 2000,
@@ -46,7 +46,8 @@ const PMEX_HEADERS = Object.freeze({
   Gym_List: ["GYM_Code", "GYM_Name", "Admin_PIN", "Created_At", "Last_Login", "Notice"],
   Member_DB: ["User_ID", "GYM_Code", "Name", "PIN", "Tier", "Rep_Char", "Last_Login", "Left_At", "Roster_JSON", "Opinion", "Used_Tickets"],
   Strategy_DB: ["GYM_Code", "Updated_At", "R_1", "R_2", "R_3", "R_4", "R_5", "R_6", "R_7", "R_8", "R_9", "R_10", "R_11", "R_12", "R_13", "R_14", "R_15", "R_16", "R_17", "R_18", "R_19", "R_20"],
-  Char_DB: ["Char_Code", "Type", "Char_Name_KR", "EX_Unlockable", "Char_Tag", "Vote_JSON", "Char_Name_EN"]
+  // Columns after Char_Tag are located by header name (EX_Zone may sit before Vote_JSON).
+  Char_DB: ["Char_Code", "Type", "Char_Name_KR", "EX_Unlockable", "Char_Tag"]
 });
 
 const PMEX_TYPE_KEYS = Object.freeze([
@@ -199,6 +200,7 @@ function routeAction_(action, payload) {
     case "updateRoster": return handleUpdateRoster(payload);
     case "updateProfile": return handleUpdateProfile(payload);
     case "resetPin": return handleResetPin(payload);
+    case "updateCandies": return handleUpdateCandies(payload);
     case "adminResetMemberPin": return handleAdminResetMemberPin(payload);
     case "renameGym": return handleRenameGym(payload);
     case "leaveGym": return handleLeaveGym(payload);
@@ -703,6 +705,24 @@ function handleUpdateProfile(payload) {
   });
 }
 
+function handleUpdateCandies(payload) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  const source = payload.candies;
+  if (!source || Array.isArray(source) || typeof source !== "object") throw new PublicError_("BAD_CANDY", "사탕 정보 형식이 올바르지 않습니다.");
+  const candies = {};
+  PMEX_CANDY_KEYS.forEach(function(key) {
+    const count = validateInteger_(source[key] === undefined || source[key] === "" ? 0 : source[key], 0, 999999, "사탕 개수");
+    if (count > 0) candies[key] = count;
+  });
+  return withMemberWrite_(member, function(flush) {
+    if (!Number.isInteger(member.headers.Candy_JSON)) throw new PublicError_("SCHEMA_ERROR", "사탕 저장 열(Candy_JSON)이 아직 준비되지 않았습니다. 앱 소유자에게 문의해 주세요.");
+    writeMemberFieldsUnderLock_(member, { Candy_JSON: JSON.stringify(candies) });
+    flush();
+    bumpGymDataVersion_(member.gymCode);
+    return createResponse(true, "사탕 개수가 저장되었습니다.", { candies: candies, dataVersion: getGymDataVersion_(member.gymCode) });
+  });
+}
+
 function handleResetPin(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   const oldPin = validatePin_(payload.oldPin, "현재 PIN");
@@ -1007,9 +1027,10 @@ function handleGetMyVote(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
   const data = sheet.getDataRange().getValues();
+  const layout = charDbLayout_(data[0]);
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === charCode) {
-      const votes = parseJsonObject_(data[i][5]);
+      const votes = parseJsonObject_(data[i][layout.vote]);
       return createResponse(true, "투표 내역 조회 성공", { charCode: charCode, vote: votes[member.userId] || null });
     }
   }
@@ -1028,6 +1049,7 @@ function handleSubmitVote(payload) {
   let row;
   let votes;
   let version;
+  let layout;
   let flushed = false;
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -1038,8 +1060,9 @@ function handleSubmitVote(payload) {
     let targetRow = -1;
     for (let i = 0; i < codes.length; i++) if (String(codes[i][0]) === charCode) { targetRow = i + 2; break; }
     if (targetRow < 0) throw new PublicError_("CHAR_NOT_FOUND", "캐릭터를 찾을 수 없습니다.");
-    row = sheet.getRange(targetRow, 1, 1, 7).getValues()[0];
-    votes = parseJsonObject_(row[5]);
+    layout = charDbLayoutFromSheet_(sheet);
+    row = sheet.getRange(targetRow, 1, 1, layout.width).getValues()[0];
+    votes = parseJsonObject_(row[layout.vote]);
     const weights = { Beginner: 1.0, Regular: 1.2, Super: 1.6, Hyper: 2.2, Master: 3.0 };
     votes[member.userId] = {
       score: score,
@@ -1048,14 +1071,14 @@ function handleSubmitVote(payload) {
       req_level: reqLevel,
       tower_potential: !!payload.towerPotential
     };
-    sheet.getRange(targetRow, 6).setValue(JSON.stringify(votes));
+    sheet.getRange(targetRow, layout.vote + 1).setValue(JSON.stringify(votes));
     SpreadsheetApp.flush();
     flushed = true;
     version = invalidateTierCache_();
   } finally { if (flushed) lock.releaseLock(); else releaseSheetWriteLock_(lock); }
-  row[5] = JSON.stringify(votes);
+  row[layout.vote] = JSON.stringify(votes);
   return createResponse(true, "투표가 적용되었습니다.", {
-    char: buildTierItem_(row), myVote: votes[member.userId], tierVersion: version
+    char: buildTierItem_(row, layout), myVote: votes[member.userId], tierVersion: version
   });
 }
 
@@ -1086,22 +1109,34 @@ function getTierListCached_() {
 
 function calculateTierListBase_() {
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
-  assertHeaders_(sheet, PMEX_HEADERS.Char_DB);
   const data = sheet.getDataRange().getValues();
+  const layout = charDbLayout_(data[0]);
   const result = [];
   for (let i = 1; i < data.length; i++) {
-    const item = buildTierItem_(data[i]);
+    const item = buildTierItem_(data[i], layout);
     if (item) result.push(item);
   }
   return result;
 }
 
-function buildTierItem_(row) {
+// Char_DB layout from its header row. Vote_JSON is required; EX_Zone is optional.
+function charDbLayout_(headerRow) {
+  const headers = (headerRow || []).map(String);
+  assertAtomicHeaders_(headers, PMEX_HEADERS.Char_DB, "Char_DB");
+  const map = headerMap_(headers);
+  if (!Number.isInteger(map.Vote_JSON)) throw new PublicError_("SCHEMA_ERROR", "Char_DB의 Vote_JSON 열을 찾을 수 없습니다.");
+  return { vote: map.Vote_JSON, exZone: Number.isInteger(map.EX_Zone) ? map.EX_Zone : -1, width: headers.length };
+}
+function charDbLayoutFromSheet_(sheet) {
+  return charDbLayout_(sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0]);
+}
+
+function buildTierItem_(row, layout) {
   const charCode = String(row[0] || "").toUpperCase().trim();
   if (!/^C\d{3}$/.test(charCode)) return null;
   const rawType = String(row[1] || "Type_Normal").trim();
   const type = PMEX_TYPE_KEYS.indexOf(rawType) >= 0 ? rawType : "Type_Normal";
-  const votes = parseJsonObject_(row[5]);
+  const votes = parseJsonObject_(row[layout.vote]);
   const voteList = [];
   const levels = [];
   let towerCount = 0;
@@ -1128,7 +1163,9 @@ function buildTierItem_(row) {
     towerPotRequired: voteList.length ? towerCount / voteList.length >= 0.5 : false,
     avgReqLevel: workingLevels.length ? Math.round(levelSum / workingLevels.length) : 1,
     exUnlockable: row[3] == 1 || String(row[3]) === "1",
-    tag: cleanKey_(row[4], 10)
+    tag: cleanKey_(row[4], 10),
+    // Optional Char_DB column "EX_Zone": 1 when the sync pair has an EX zone.
+    exZone: layout.exZone >= 0 && (row[layout.exZone] == 1 || String(row[layout.exZone]) === "1")
   };
 }
 
@@ -2330,11 +2367,12 @@ function syncDailyVoteTiers() {
     for (let i = 1; i < memberData.length; i++) tiers[String(memberData[i][h.User_ID])] = String(memberData[i][h.Tier] || "Beginner");
     const weights = { Beginner: 1, Regular: 1.2, Super: 1.6, Hyper: 2.2, Master: 3 };
     const data = charSheet.getDataRange().getValues();
+    const voteCol = charDbLayout_(data[0]).vote;
     const output = [];
     let changed = 0;
     let firstDirty = -1, lastDirty = -1;
     for (let i = 1; i < data.length; i++) {
-      const votes = parseJsonObject_(data[i][5]);
+      const votes = parseJsonObject_(data[i][voteCol]);
       let dirty = false;
       Object.keys(votes).forEach(function(userId) {
         if (tiers[userId] && votes[userId] && typeof votes[userId] === "object" &&
@@ -2346,10 +2384,10 @@ function syncDailyVoteTiers() {
         }
       });
       if (dirty) { if (firstDirty < 0) firstDirty = i - 1; lastDirty = i - 1; }
-      output.push([dirty ? JSON.stringify(votes) : data[i][5]]);
+      output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
     }
     if (changed) {
-      charSheet.getRange(firstDirty + 2, 6, lastDirty - firstDirty + 1, 1).setValues(output.slice(firstDirty, lastDirty + 1));
+      charSheet.getRange(firstDirty + 2, voteCol + 1, lastDirty - firstDirty + 1, 1).setValues(output.slice(firstDirty, lastDirty + 1));
       flush();
       invalidateTierCache_();
     }
@@ -2527,8 +2565,20 @@ function memberRowToPublic_(row, headers) {
     repChar: /^C\d{3}$/.test(rawRepChar) ? rawRepChar : "C001",
     roster: sanitizeStoredRoster_(row[headers.Roster_JSON]),
     opinion: safeMultilineOutput_(row[headers.Opinion], PMEX_CONFIG.MAX_OPINION_LENGTH),
-    usedTickets: clampInteger_(row[headers.Used_Tickets], 0, 9999, 0)
+    usedTickets: clampInteger_(row[headers.Used_Tickets], 0, 9999, 0),
+    candies: Number.isInteger(headers.Candy_JSON) ? sanitizeCandies_(row[headers.Candy_JSON]) : {}
   };
+}
+// Member candy counts live in the optional Member_DB column L "Candy_JSON".
+const PMEX_CANDY_KEYS = Object.freeze(["yellow", "attack", "tech", "support", "speed", "field", "awaken"]);
+function sanitizeCandies_(value) {
+  const source = typeof value === "object" && value ? value : parseJsonObject_(value);
+  const output = {};
+  PMEX_CANDY_KEYS.forEach(function(key) {
+    const count = clampInteger_(source[key], 0, 999999, 0);
+    if (count > 0) output[key] = count;
+  });
+  return output;
 }
 function memberRowToStrategyPublic_(row, headers) {
   const member = memberRowToPublic_(row, headers);
@@ -2592,10 +2642,11 @@ function preserveDeletedVotes_(userIds) {
   userIds.forEach(function(id) { ids[String(id)] = true; });
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
   const data = sheet.getDataRange().getValues();
+  const voteCol = charDbLayout_(data[0]).vote;
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][5]);
+    const votes = parseJsonObject_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) {
       if (!votes[userId]) return;
@@ -2606,9 +2657,9 @@ function preserveDeletedVotes_(userIds) {
       dirty = true;
       changed += 1;
     });
-    output.push([dirty ? JSON.stringify(votes) : data[i][5]]);
+    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
   }
-  if (output.length && changed) sheet.getRange(2, 6, output.length, 1).setValues(output);
+  if (output.length && changed) sheet.getRange(2, voteCol + 1, output.length, 1).setValues(output);
   if (changed) invalidateTierCache_();
   return changed;
 }
@@ -2618,15 +2669,16 @@ function deleteVotesWithoutPreserving_(userIds) {
   userIds.forEach(function(id) { ids[String(id)] = true; });
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
   const data = sheet.getDataRange().getValues();
+  const voteCol = charDbLayout_(data[0]).vote;
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][5]);
+    const votes = parseJsonObject_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) { if (votes[userId]) { delete votes[userId]; dirty = true; changed += 1; } });
-    output.push([dirty ? JSON.stringify(votes) : data[i][5]]);
+    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
   }
-  if (output.length && changed) sheet.getRange(2, 6, output.length, 1).setValues(output);
+  if (output.length && changed) sheet.getRange(2, voteCol + 1, output.length, 1).setValues(output);
   if (changed) invalidateTierCache_();
   return changed;
 }
@@ -3106,10 +3158,11 @@ function planPreserveDeletedVotes_(plan, userIds) {
   userIds.forEach(function(id) { ids[String(id)] = true; });
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
   const data = sheet.getDataRange().getValues();
+  const voteCol = charDbLayout_(data[0]).vote;
   const output = [];
   let changed = 0;
   for (let i = 1; i < data.length; i++) {
-    const votes = parseJsonObject_(data[i][5]);
+    const votes = parseJsonObject_(data[i][voteCol]);
     let dirty = false;
     Object.keys(ids).forEach(function(userId) {
       if (!votes[userId]) return;
@@ -3120,9 +3173,9 @@ function planPreserveDeletedVotes_(plan, userIds) {
       dirty = true;
       changed += 1;
     });
-    output.push([dirty ? JSON.stringify(votes) : data[i][5]]);
+    output.push([dirty ? JSON.stringify(votes) : data[i][voteCol]]);
   }
-  if (output.length && changed) membershipSet_(plan, sheet, [2, 6, output.length, 1], output);
+  if (output.length && changed) membershipSet_(plan, sheet, [2, voteCol + 1, output.length, 1], output);
   if (changed) membershipTierVersion_(plan);
   return changed;
 }
