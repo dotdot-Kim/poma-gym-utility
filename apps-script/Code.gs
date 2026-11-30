@@ -2924,7 +2924,7 @@ function runAutomatedCleanupLocked_() {
     // Only changed rows are written; unrelated members and identifiers stay intact.
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return new Date(now).toISOString(); });
-    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, true) : ""; });
+    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, "closed") : ""; });
     plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
     plan.strategyRows.slice().reverse().forEach(function(row) { strategySheet.deleteRow(row); });
     plan.gymRows.slice().reverse().forEach(function(row) { gymSheet.deleteRow(row); });
@@ -3061,7 +3061,7 @@ function removeListedGyms() {
     const now = new Date().toISOString();
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return now; });
-    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, true) : ""; });
+    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, "closed") : ""; });
     plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
     plan.strategyRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { strategySheet.deleteRow(row); });
     plan.gymRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { gymSheet.deleteRow(row); });
@@ -3823,21 +3823,24 @@ function planRegisterMember_(payload, plan) {
 
 // Member_DB.Prev_Gym (optional column, found by header) keeps the gym a member left,
 // so an unaffiliated (GYM-0000) account can be traced back to its old gym.
-// Stored as "GYM-XXXXXX (gym name)", or "[폐쇄] GYM-XXXXXX (gym name)" when the gym itself was
-// removed (closed by its admin or by cleanup). The name is looked up in Gym_List when not given.
-function prevGymLabel_(code, name, removed) {
+// Stored as "[reason] GYM-XXXXXX (gym name)". Reasons: 탈퇴 (left on their own), 강퇴 (kicked),
+// 이동 (moved to another gym), 폐쇄 (the gym itself was closed or cleaned up).
+// The name is looked up in Gym_List when not given.
+const PMEX_PREV_GYM_REASONS = Object.freeze({ leave: "탈퇴", kick: "강퇴", transfer: "이동", closed: "폐쇄" });
+function prevGymLabel_(code, name, reason) {
   const gymName = String(name === undefined || name === null ? "" : name).replace(/[\r\n\t]+/g, " ").trim();
-  return (removed ? "[폐쇄] " : "") + code + (gymName ? " (" + gymName + ")" : "");
+  const tag = PMEX_PREV_GYM_REASONS[reason] || "";
+  return (tag ? "[" + tag + "] " : "") + code + (gymName ? " (" + gymName + ")" : "");
 }
 function gymNameForCode_(code) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Gym_List");
   const found = sheet ? findGymRow_(sheet, code) : null;
   return found ? stripPrefix_(found.row[1], "N_") : "";
 }
-function planPrevGym_(plan, sheet, headers, rowIndex, oldGym, gymName, removed) {
+function planPrevGym_(plan, sheet, headers, rowIndex, oldGym, reason, gymName) {
   if (!headers || headers.Prev_Gym === undefined || !oldGym || oldGym === "GYM-0000") return;
   if (gymName === undefined) gymName = gymNameForCode_(oldGym);
-  membershipSet_(plan, sheet, [rowIndex, headers.Prev_Gym + 1], [[prevGymLabel_(oldGym, gymName, removed)]]);
+  membershipSet_(plan, sheet, [rowIndex, headers.Prev_Gym + 1], [[prevGymLabel_(oldGym, gymName, reason)]]);
 }
 
 function planLeaveGym_(payload, plan) {
@@ -3848,7 +3851,7 @@ function planLeaveGym_(payload, plan) {
   refreshMemberContextUnderLock_(member);
   membershipSet_(plan, member.sheet, [member.rowIndex, member.headers.GYM_Code + 1], [["GYM-0000"]]);
   membershipSet_(plan, member.sheet, [member.rowIndex, member.headers.Left_At + 1], [[new Date().toISOString()]]);
-  planPrevGym_(plan, member.sheet, member.headers, member.rowIndex, oldGym);
+  planPrevGym_(plan, member.sheet, member.headers, member.rowIndex, oldGym, "leave");
   planRemoveUserFromStrategies_(plan, oldGym, member.userId);
   membershipAuthVersion_(plan, "USER", member.userId);
   membershipGymVersion_(plan, oldGym);
@@ -3878,7 +3881,7 @@ function planTransferGym_(payload, plan) {
   const oldGym = member.gymCode;
   membershipSet_(plan, member.sheet, [targetRow, h.GYM_Code + 1], [[targetGym]]);
   membershipSet_(plan, member.sheet, [targetRow, h.Left_At + 1], [[targetGym === "GYM-0000" ? new Date().toISOString() : ""]]);
-  planPrevGym_(plan, member.sheet, h, targetRow, oldGym);
+  planPrevGym_(plan, member.sheet, h, targetRow, oldGym, targetGym === "GYM-0000" ? "leave" : "transfer");
   planRemoveUserFromStrategies_(plan, oldGym, member.userId);
   membershipAuthVersion_(plan, "USER", member.userId);
   membershipGymVersion_(plan, oldGym);
@@ -3904,7 +3907,7 @@ function planKickMember_(payload, plan) {
   if (targetRow < 0) throw new PublicError_("MEMBER_NOT_FOUND", "해당 멤버를 찾을 수 없습니다.");
   membershipSet_(plan, member.sheet, [targetRow, h.GYM_Code + 1], [["GYM-0000"]]);
   membershipSet_(plan, member.sheet, [targetRow, h.Left_At + 1], [[new Date().toISOString()]]);
-  planPrevGym_(plan, member.sheet, h, targetRow, member.gymCode);
+  planPrevGym_(plan, member.sheet, h, targetRow, member.gymCode, "kick");
   planRemoveUserFromStrategies_(plan, member.gymCode, targetUserId);
   membershipAuthVersion_(plan, "USER", targetUserId);
   membershipGymVersion_(plan, member.gymCode);
@@ -3959,7 +3962,7 @@ function planCloseGym_(payload, plan) {
     const userId = String(data[i][h.User_ID]).trim();
     membershipSet_(plan, member.sheet, [i + 1, h.GYM_Code + 1], [["GYM-0000"]]);
     membershipSet_(plan, member.sheet, [i + 1, h.Left_At + 1], [[now]]);
-    planPrevGym_(plan, member.sheet, h, i + 1, gym, gymName, true);
+    planPrevGym_(plan, member.sheet, h, i + 1, gym, "closed", gymName);
     membershipAuthVersion_(plan, "USER", userId);
     moved += 1;
   }
