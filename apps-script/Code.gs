@@ -640,7 +640,7 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
     const isMe = userId === member.userId;
     if (rowGym !== gymCode || (gymCode === "GYM-0000" && !isMe)) continue;
     const publicMember = memberRowToPublic_(row, member.headers);
-    publicMember.tier = tierFromSpecScore_(calculateRosterScore_(publicMember.roster, tierByCode), specTierCutoffs);
+    publicMember.tier = tierFromSpecScore_(calculateRosterScore_(publicMember.roster, tierByCode) + candyScore_(publicMember.candies), specTierCutoffs);
     members.push(publicMember);
     if (isMe) currentUser = publicMember;
   }
@@ -668,7 +668,7 @@ function handleUpdateRoster(payload) {
   Object.keys(roster).forEach(function(code) {
     if (!knownCodes[code]) throw new PublicError_("CHAR_NOT_FOUND", "존재하지 않는 캐릭터 코드가 포함되어 있습니다.");
   });
-  const tier = calculateRosterTier_(roster, tierList);
+  const tier = calculateRosterTier_(roster, tierList, null, Number.isInteger(member.headers.Candy_JSON) ? member.row[member.headers.Candy_JSON] : null);
   return withMemberWrite_(member, function(flush) {
     if (payload.baseRoster !== undefined) {
       const base = validateRoster_(payload.baseRoster);
@@ -1188,7 +1188,7 @@ const PMEX_SPEC_TIER_RATIOS = Object.freeze([["Master", 0.07], ["Hyper", 0.25], 
 // and kept in Script Properties, with a 6h CacheService copy in front of it.
 const PMEX_SPEC_CUTOFF_CACHE_SECONDS = 21600;
 const PMEX_SPEC_CUTOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const PMEX_SPEC_CUTOFF_KEY = "PMEX_SPEC_CUTOFFS_V4";
+const PMEX_SPEC_CUTOFF_KEY = "PMEX_SPEC_CUTOFFS_V5";
 
 function tierListByCode_(tierList) {
   const byCode = {};
@@ -1203,6 +1203,19 @@ function calculateRosterScore_(roster, byCode) {
     if (item) total += Number(item.finalScore || 0) * rosterMultiplier_(item, roster[code]);
   });
   return total;
+}
+
+// Candies count toward the overall spec score only (one candy = one level, so they are valuable).
+// Yellow is universal, role candies fit one role, super-awakening only works past level 5.
+const PMEX_CANDY_SCORES = Object.freeze({ yellow: 5, attack: 3.5, tech: 3.5, support: 3.5, speed: 3.5, field: 3.5, awaken: 2 });
+function candyScore_(candies) {
+  const source = sanitizeCandies_(candies);
+  let total = 0;
+  Object.keys(source).forEach(function(key) { total += (PMEX_CANDY_SCORES[key] || 0) * source[key]; });
+  return total;
+}
+function rowCandyScore_(row, headers) {
+  return Number.isInteger(headers.Candy_JSON) ? candyScore_(row[headers.Candy_JSON]) : 0;
 }
 
 function cutoffsFromScores_(scores) {
@@ -1241,7 +1254,7 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
       total += value;
       typeTotals[item.type] = (typeTotals[item.type] || 0) + value;
     });
-    overall.push(total);
+    overall.push(total + rowCandyScore_(row, headers));
     let battleTotal = 0;
     Object.keys(typeTotals).forEach(function(type) {
       if (perType[type]) perType[type].push(typeTotals[type]);
@@ -1299,9 +1312,9 @@ function tierFromSpecScore_(score, cutoffs) {
   return "Beginner";
 }
 
-function calculateRosterTier_(roster, tierList, cutoffs) {
+function calculateRosterTier_(roster, tierList, cutoffs, candies) {
   const byCode = tierListByCode_(tierList);
-  return tierFromSpecScore_(calculateRosterScore_(roster, byCode), cutoffs || getSpecTierCutoffs_(null, null, byCode));
+  return tierFromSpecScore_(calculateRosterScore_(roster, byCode) + candyScore_(candies), cutoffs || getSpecTierCutoffs_(null, null, byCode));
 }
 
 // Rewrites Member_DB.Tier for every user from the current percentile cutoffs.
@@ -1319,7 +1332,7 @@ function refreshAllMemberTiers() {
     for (let i = 1; i < data.length; i++) {
       const old = String(data[i][h.Tier] || "");
       const userId = String(data[i][h.User_ID] || "").trim();
-      const next = userId ? tierFromSpecScore_(calculateRosterScore_(sanitizeStoredRoster_(data[i][h.Roster_JSON]), byCode), cutoffs) : old;
+      const next = userId ? tierFromSpecScore_(calculateRosterScore_(sanitizeStoredRoster_(data[i][h.Roster_JSON]), byCode) + rowCandyScore_(data[i], h), cutoffs) : old;
       if (next !== old) { changed += 1; gyms[normalizeGymCode_(data[i][h.GYM_Code])] = true; }
       output.push([next]);
     }
