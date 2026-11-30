@@ -1600,7 +1600,8 @@
         <hr style="margin: 15px 0;">
         <button onclick="app.logout()">로그아웃 (메인 화면으로)</button>
         <button class="btn-accent" onclick="app.openAdminAuthModal(); app.closeModal('modal-options');" style="background: #8e44ad;">관리자 메뉴</button>
-        <div id="sync-info" role="status"></div>
+        <div id="sync-info" role="status" onclick="app.toggleNetLog()"></div>
+        <pre id="net-log" style="display:none; margin:6px 0 0; padding:8px; max-height:220px; overflow:auto; background:#f1f3f5; border-radius:6px; font-size:10px; line-height:1.5; text-align:left; white-space:pre-wrap; word-break:break-all; color:#495057;"></pre>
         <div id="sync-status" role="status">동기화 대기</div>
         <button class="btn-outline" style="margin-top: 10px;" onclick="app.closeModal('modal-options')">닫기</button>
     </div>
@@ -2740,9 +2741,7 @@ const app = {
         const adminEpoch = this.adminAuthEpoch;
         if (adminToken) request.adminToken = adminToken;
         try {
-            const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(request) });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const response = await res.json();
+            const response = await this.fetchApiResponse(action, request);
             if (adminEpoch !== this.adminAuthEpoch) return null;
             if (rosterSave) rosterSave.response = response;
             if (response.data && Number(response.data.retryAfterSeconds) > 0 && ['TX_THROTTLED', 'TX_REJECTED'].includes(response.errorCode)) {
@@ -2783,10 +2782,129 @@ const app = {
             }
             return response.data;
         } catch (error) {
-            this.setSyncStatus(navigator.onLine ? 'error' : 'offline', navigator.onLine ? '서버 통신 실패' : '오프라인 데이터 표시');
-            alert(navigator.onLine ? '서버 통신에 실패했습니다.' : '오프라인 상태입니다.');
+            const offline = navigator.onLine === false;
+            const reason = this.networkFailureText(error);
+            this.setSyncStatus(offline ? 'offline' : 'error', offline ? '오프라인 데이터 표시' : reason.status);
+            // 화면 뒤에서 조용히 하는 조회는 알림창 대신 상태 표시만 남깁니다.
+            if (isMutation || showSpinner) alert(offline ? '오프라인 상태입니다.' : reason.message);
             return null;
         } finally { if (showSpinner) this.showLoading(false); }
+    },
+
+    // ----- 통신: 시간 제한, 자동 재시도, 실패 기록 -----
+    // 다시 보내도 결과가 같은 요청만 자동으로 다시 시도합니다.
+    // (전략 저장·회원 작업은 operationId로 서버가 중복 반영을 막고, 나머지는 같은 값을 덮어쓰는 요청입니다.)
+    retrySafeActions: new Set([
+        'getGymData', 'getTierList', 'getMyVote', 'getStrategyData', 'login',
+        'batchStrategyUpdate', 'updateRoster', 'updateCandies', 'updateMemberTickets', 'submitVote', 'submitOpinion',
+        'createGym', 'registerMember', 'leaveGym', 'transferGym', 'kickMember', 'deleteMember', 'reissueGymCode',
+        'recoverMembershipOperation'
+    ]),
+    netLog: null,
+    lastHiddenAt: 0,
+    readNetLog() {
+        if (!this.netLog) {
+            try { this.netLog = JSON.parse(pmexStorage.getItem('pmex_net_log') || '[]'); } catch (error) { this.netLog = []; }
+            if (!Array.isArray(this.netLog)) this.netLog = [];
+        }
+        return this.netLog;
+    },
+    recordNetLog(entry) {
+        try {
+            const log = this.readNetLog();
+            log.push(entry);
+            if (log.length > 60) log.splice(0, log.length - 60);
+            pmexStorage.setItem('pmex_net_log', JSON.stringify(log));
+        } catch (error) {}
+    },
+    networkFailureText(error) {
+        const kind = error && error.pmexKind;
+        if (kind === 'timeout') return { status: '서버 응답 지연', message: '서버 응답이 너무 늦어 중단했습니다. 잠시 후 다시 시도해 주세요.' };
+        if (kind === 'http' || kind === 'parse') return { status: '서버 일시 오류', message: '서버가 일시적으로 응답하지 못했습니다. 잠시 후 다시 시도해 주세요.' };
+        return { status: '서버 연결 실패', message: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.' };
+    },
+    waitForRetry(ms) {
+        // 화면이 뒤로 가 있는 동안에는 보내도 끊기므로, 다시 보일 때까지 기다렸다가 재시도합니다.
+        return new Promise(resolve => {
+            if (!document.hidden) { setTimeout(resolve, ms); return; }
+            const onVisible = () => {
+                if (document.hidden) return;
+                document.removeEventListener('visibilitychange', onVisible);
+                setTimeout(resolve, 300);
+            };
+            document.addEventListener('visibilitychange', onVisible);
+        });
+    },
+    async fetchApiResponse(action, request) {
+        const retrySafe = this.retrySafeActions.has(action);
+        const isWrite = this.mutatingActions.has(action);
+        const body = JSON.stringify(request);
+        const maxAttempts = retrySafe ? 4 : 1;
+        const timeoutMs = isWrite ? 30000 : 20000;
+        let firstStarted = Date.now();
+        let lastError = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            const started = Date.now();
+            let kind = 'network';
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+            try {
+                const options = { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body };
+                if (controller) options.signal = controller.signal;
+                // 저장은 첫 시도에 한해, 화면이 뒤로 가도 요청이 끝까지 가도록 합니다(작은 요청만 가능).
+                if (isWrite && retrySafe && attempt === 1 && body.length < 30000) options.keepalive = true;
+                const res = await fetch(API_URL, options);
+                if (!res.ok) { kind = 'http'; throw new Error(`HTTP ${res.status}`); }
+                let response;
+                const text = await res.text();
+                try { response = JSON.parse(text); } catch (error) { kind = 'parse'; throw error; }
+                if (!response || typeof response !== 'object') { kind = 'parse'; throw new Error('Bad response'); }
+                const busy = !response.success && ['DB_BUSY', 'SERVER_BUSY'].includes(response.errorCode);
+                this.recordNetLog({ t: started, a: action, ms: Date.now() - started, n: attempt, ok: !busy,
+                    k: busy ? 'busy' : (response.success ? '' : String(response.errorCode || 'error')), s: response.timing || null });
+                if (busy && retrySafe && attempt < maxAttempts && Date.now() - firstStarted < 45000) {
+                    await this.waitForRetry(600 * attempt);
+                    continue;
+                }
+                return response;
+            } catch (error) {
+                if (error && error.name === 'AbortError') kind = 'timeout';
+                // 요청 도중 앱이 뒤로 갔다면(게임으로 전환 등) 휴대폰이 요청을 끊은 것으로 봅니다.
+                const wentHidden = document.hidden || this.lastHiddenAt >= started;
+                if (wentHidden && kind !== 'http' && kind !== 'parse') { kind = 'hidden'; firstStarted = Date.now(); }
+                this.recordNetLog({ t: started, a: action, ms: Date.now() - started, n: attempt, ok: false, k: kind });
+                lastError = error instanceof Error ? error : new Error(String(error));
+                lastError.pmexKind = kind;
+                if (attempt >= maxAttempts || Date.now() - firstStarted > 45000) break;
+                if (navigator.onLine === false && !document.hidden) break;
+                await this.waitForRetry(500 * Math.pow(2, attempt)); // 1초, 2초, 4초
+            } finally { if (timer) clearTimeout(timer); }
+        }
+        throw lastError || new Error('Network failure');
+    },
+    netLogSummary() {
+        const log = this.readNetLog();
+        if (!log.length) return '통신 기록이 아직 없습니다.';
+        const pad = value => String(value).padStart(2, '0');
+        const done = log.filter(item => item.ok);
+        const avg = done.length ? Math.round(done.reduce((sum, item) => sum + item.ms, 0) / done.length) : 0;
+        const timed = done.filter(item => item.s && Number.isFinite(item.s.total));
+        const serverAvg = timed.length ? Math.round(timed.reduce((sum, item) => sum + item.s.total, 0) / timed.length) : null;
+        const failed = log.filter(item => !item.ok);
+        const lines = [`최근 ${log.length}건 · 성공 평균 ${(avg / 1000).toFixed(1)}초` + (serverAvg === null ? '' : ` (서버 처리 ${(serverAvg / 1000).toFixed(1)}초)`) + ` · 실패 ${failed.length}건`];
+        log.slice(-25).reverse().forEach(item => {
+            const d = new Date(item.t);
+            const s = item.s ? ` 서버${item.s.total}/인증${item.s.auth === null || item.s.auth === undefined ? '-' : item.s.auth}/설정${item.s.props}(${item.s.propReads}+${item.s.propWrites})/잠금${item.s.lock}/외부${item.s.fetch}` : '';
+            lines.push(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${item.a} ${item.ms}ms${item.n > 1 ? ' ' + item.n + '차' : ''}${item.k ? ' [' + item.k + ']' : ''}${s}`);
+        });
+        return lines.join('\n');
+    },
+    toggleNetLog() {
+        const el = document.getElementById('net-log');
+        if (!el) return;
+        const show = el.style.display === 'none';
+        el.style.display = show ? 'block' : 'none';
+        if (show) el.textContent = this.netLogSummary();
     },
 
     // [신규] 티어 정보 매핑 함수 (하위 호환성 포함)
@@ -2893,6 +3011,7 @@ const app = {
         if (versionEl) versionEl.textContent = APP_VERSION;
         this.bindOwnerRecoveryTriggers();
         window.addEventListener('offline', () => { this.setSyncStatus('offline', '오프라인 데이터 표시'); this.renderSyncInfo(); });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) this.lastHiddenAt = Date.now(); });
         window.addEventListener('online', () => { this.setSyncStatus('pending', '연결 복구 · 최신 데이터 확인 필요'); this.renderSyncInfo(); });
         try { this.favorites = JSON.parse(pmexStorage.getItem('pmex_favorites') || '{}'); }
         catch (error) { this.favorites = {}; }
@@ -5770,7 +5889,7 @@ const app = {
         // [핵심 버그 수정] 내 티켓 정보 완벽 동기화 (가장 최신인 members 배열을 1순위로 탐색)
         let myUsed = 0;
         if (this.gymData && this.gymData.members) {
-            const myInfo = this.gymData.members.find(m => m.userId === this.session.userId);
+            const myInfo = this.session ? this.gymData.members.find(m => m.userId === this.session.userId) : null;
             if (myInfo && myInfo.usedTickets !== undefined) {
                 myUsed = parseInt(myInfo.usedTickets);
             }
@@ -5779,7 +5898,7 @@ const app = {
         }
 
         // 낡은 메모리 강제 일치화 (탭 이동 시 과거 데이터로 롤백되는 현상 원천 차단)
-        this.session.usedTickets = myUsed;
+        if (this.session) this.session.usedTickets = myUsed;
         if (this.gymData && this.gymData.currentUser) {
             this.gymData.currentUser.usedTickets = myUsed;
         }

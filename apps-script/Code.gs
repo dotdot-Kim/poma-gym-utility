@@ -5,7 +5,8 @@
  * TOKEN_SIGNING_KEY is generated automatically.
  * Set OWNER_RECOVERY_PIN then run configureSecuritySecrets() once, or set
  * OWNER_RECOVERY_PIN_HASH directly. DISCORD_WEBHOOK_URL is optional.
- * Event authority: BATTLE_CONFIG_URL (HTTPS JSON, cached 60s), or legacy BATTLE_CONFIG_JSON.
+ * Event authority: BATTLE_CONFIG_URL (HTTPS JSON, cached 10 min; run refreshBattleConfigFromUrl()
+ * to apply an edit at once), or legacy BATTLE_CONFIG_JSON.
  * When absent, PMEX_DEFAULT_BATTLE_CONFIG below is used; legacy BATTLE_START_DATE,
  * BATTLE_END_DATE and BATTLE_CURRENT_ROUND overrides remain supported in that case.
  * Run inspectBattleRules() to check the effective configuration before deployment.
@@ -25,10 +26,12 @@ const PMEX_CONFIG = Object.freeze({
   MAX_GYM_MEMBERS: 20,
   MAX_NOTICE_LENGTH: 200,
   MAX_OPINION_LENGTH: 300,
-  STRATEGY_LOCK_MS: 2000,
+  STRATEGY_LOCK_MS: 10000, // Wait for the single script lock instead of failing a concurrent save.
   STRATEGY_FULL_READ_MAX_GYMS: 8, // Small sheets keep one values read; larger sheets use the A:B directory.
-  MEMBERSHIP_LOCK_MS: 2000,
+  MEMBERSHIP_LOCK_MS: 10000,
   TIER_CACHE_SECONDS: 600,
+  BATTLE_CONFIG_CACHE_SECONDS: 600, // Season config is re-fetched from its URL at most this often.
+  BATTLE_CONFIG_STALE_SECONDS: 21600, // A failed refresh keeps serving the last good config this long.
   TIER_CACHE_CHUNK_CHARS: 25000
 });
 
@@ -124,7 +127,8 @@ function doPost(e) {
     action: "",
     member: null,
     admin: null,
-    authResponse: {}
+    authResponse: {},
+    timing: newRequestTiming_()
   };
   try {
     const raw = e && e.postData ? String(e.postData.contents || "") : "";
@@ -148,6 +152,7 @@ function doPost(e) {
       const scope = PMEX_ADMIN_ACTION_SCOPES[action];
       if (scope) requireAdmin_(payload, scope);
       else refreshPresentedAdminToken_(payload);
+      markTiming_("auth");
     }
     return routeAction_(action, payload);
   } catch (error) {
@@ -163,7 +168,7 @@ function doPost(e) {
 function handleAuthenticatedStrategyWrite_(payload, action) {
   const gymScope = atomicRequestGym_(payload, action);
   if (!gymScope) throw new PublicError_("AUTH_REQUIRED", "로그인이 만료되었습니다. 다시 로그인해 주세요.");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.STRATEGY_LOCK_MS)) throw busyError_();
   PMEX_REQUEST_CONTEXT.strategyWriteLockHeld = true;
   PMEX_REQUEST_CONTEXT.lockAuthVersions = Object.create(null);
@@ -174,6 +179,7 @@ function handleAuthenticatedStrategyWrite_(payload, action) {
     const scope = PMEX_ADMIN_ACTION_SCOPES[action];
     if (scope) requireAdmin_(payload, scope);
     else refreshPresentedAdminToken_(payload);
+    markTiming_("auth");
     return routeAction_(action, payload);
   } catch (error) {
     if (error && error.isPublicError && !(error.data && error.data.operationState)) {
@@ -186,6 +192,97 @@ function handleAuthenticatedStrategyWrite_(payload, action) {
     delete PMEX_REQUEST_CONTEXT.lockOperationLog;
     lock.releaseLock();
   }
+}
+
+// Request-scoped services ------------------------------------------------------
+// Script Properties are read with ONE getProperties() per request instead of one service
+// call per key (quota: 50,000 property calls/day). The snapshot is dropped whenever this
+// request takes the script lock, so anything read under a lock is at least as fresh as the
+// lock itself. Writes go straight to the store and are mirrored into the snapshot.
+// Outside doPost (editor runs, triggers) both helpers pass through to the real services.
+function newRequestTiming_() {
+  return { started: Date.now(), marks: {}, props: 0, propReads: 0, propWrites: 0, lock: 0, fetch: 0, fetches: 0 };
+}
+function requestTiming_() {
+  const context = PMEX_REQUEST_CONTEXT;
+  if (!context) return null;
+  if (!context.timing) context.timing = newRequestTiming_();
+  return context.timing;
+}
+function markTiming_(name) {
+  const timing = requestTiming_();
+  if (timing && timing.marks[name] === undefined) timing.marks[name] = Date.now() - timing.started;
+}
+function scriptProps_() {
+  const real = PropertiesService.getScriptProperties();
+  const context = PMEX_REQUEST_CONTEXT;
+  if (!context) return real;
+  if (context.propsFacade) return context.propsFacade;
+  const timing = requestTiming_();
+  const timed = function(counter, work) {
+    const started = Date.now();
+    try { return work(); } finally { timing.props += Date.now() - started; timing[counter] += 1; }
+  };
+  const load = function() {
+    if (!context.propsSnapshot) context.propsSnapshot = timed("propReads", function() { return real.getProperties() || {}; });
+    return context.propsSnapshot;
+  };
+  const facade = {
+    getProperty: function(key) {
+      const all = load();
+      return Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null;
+    },
+    getProperties: function() { return Object.assign({}, load()); },
+    setProperty: function(key, value) {
+      timed("propWrites", function() { real.setProperty(key, value); });
+      if (context.propsSnapshot) context.propsSnapshot[key] = String(value);
+      return facade;
+    },
+    // Several keys in one service call. Never deletes keys that are not listed.
+    setProperties: function(values) {
+      const keys = Object.keys(values || {});
+      if (!keys.length) return facade;
+      timed("propWrites", function() { real.setProperties(values, false); });
+      if (context.propsSnapshot) keys.forEach(function(key) { context.propsSnapshot[key] = String(values[key]); });
+      return facade;
+    },
+    deleteProperty: function(key) {
+      timed("propWrites", function() { real.deleteProperty(key); });
+      if (context.propsSnapshot) delete context.propsSnapshot[key];
+      return facade;
+    }
+  };
+  context.propsFacade = facade;
+  return facade;
+}
+function scriptLock_() {
+  const real = LockService.getScriptLock();
+  const context = PMEX_REQUEST_CONTEXT;
+  if (!context) return real;
+  const timing = requestTiming_();
+  const acquired = function() { context.propsSnapshot = null; };
+  return {
+    tryLock: function(ms) {
+      const started = Date.now();
+      let ok = false;
+      try { ok = real.tryLock(ms); } finally { timing.lock += Date.now() - started; }
+      if (ok) acquired();
+      return ok;
+    },
+    waitLock: function(ms) {
+      const started = Date.now();
+      try { real.waitLock(ms); } finally { timing.lock += Date.now() - started; }
+      acquired();
+    },
+    releaseLock: function() { real.releaseLock(); },
+    hasLock: function() { return real.hasLock(); }
+  };
+}
+function timedFetch_(url, options) {
+  const timing = requestTiming_();
+  const started = Date.now();
+  try { return UrlFetchApp.fetch(url, options); }
+  finally { if (timing) { timing.fetch += Date.now() - started; timing.fetches += 1; } }
 }
 
 function routeAction_(action, payload) {
@@ -246,6 +343,12 @@ function createResponse(success, message, data, errorCode) {
   }
   if (errorCode) response.errorCode = errorCode;
   if (PMEX_REQUEST_CONTEXT && Object.keys(PMEX_REQUEST_CONTEXT.authResponse || {}).length) response.auth = PMEX_REQUEST_CONTEXT.authResponse;
+  // Where the server spent its time (ms). Diagnostics only; clients may ignore it.
+  const timing = PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.timing;
+  if (timing) {
+    response.timing = { total: Date.now() - timing.started, auth: timing.marks.auth === undefined ? null : timing.marks.auth,
+      props: timing.props, propReads: timing.propReads, propWrites: timing.propWrites, lock: timing.lock, fetch: timing.fetch, fetches: timing.fetches };
+  }
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -403,11 +506,11 @@ function getTokenSigningKey_() {
   // Reuse only within a single doPost. No ScriptCache, no reuse across requests.
   const context = PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.action ? PMEX_REQUEST_CONTEXT : null;
   if (context && context.signingKey) return context.signingKey;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let key = props.getProperty("TOKEN_SIGNING_KEY");
   if (!key) {
     const ownsLock = !(context && context.strategyWriteLockHeld);
-    const lock = ownsLock ? LockService.getScriptLock() : null;
+    const lock = ownsLock ? scriptLock_() : null;
     if (ownsLock) lock.waitLock(5000);
     try {
       key = props.getProperty("TOKEN_SIGNING_KEY");
@@ -426,12 +529,12 @@ function getAuthVersion_(kind, id) {
   // Cache only while holding the strategy write lock; other paths always read fresh.
   const cache = PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.strategyWriteLockHeld && PMEX_REQUEST_CONTEXT.lockAuthVersions;
   if (cache && Object.prototype.hasOwnProperty.call(cache, key)) return cache[key];
-  const value = PropertiesService.getScriptProperties().getProperty(key) || "1";
+  const value = scriptProps_().getProperty(key) || "1";
   if (cache) cache[key] = value;
   return value;
 }
 function bumpAuthVersion_(kind, id) {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const key = "AUTH_VERSION_" + kind + "_" + String(id);
   const next = String((parseInt(props.getProperty(key) || "1", 10) || 1) + 1);
   props.setProperty(key, next);
@@ -441,7 +544,7 @@ function bumpAuthVersion_(kind, id) {
 }
 function configureSecuritySecrets() {
   getTokenSigningKey_();
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const rawPin = props.getProperty("OWNER_RECOVERY_PIN");
   if (rawPin) {
     props.setProperty("OWNER_RECOVERY_PIN_HASH", ownerPinHash_(rawPin));
@@ -453,7 +556,7 @@ function configureSecuritySecrets() {
 // Rate limits and owner recovery ----------------------------------------------
 
 function assertRateAllowed_(type, key, config) {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const lockKey = rateLockKey_(type, key);
   if (parseInt(props.getProperty(lockKey) || "0", 10) > Date.now()) throw new PublicError_("RATE_LIMITED", rateLimitMessage_(type));
   const cache = CacheService.getScriptCache();
@@ -478,7 +581,7 @@ function assertRateAllowed_(type, key, config) {
 
 function recordFailure_(type, key, config) { assertRateAllowed_(type, key, config); }
 function clearRateCounter_(type, key) {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   props.deleteProperty(rateLockKey_(type, key));
   CacheService.getScriptCache().remove("RL_" + (props.getProperty("RATE_LIMIT_EPOCH") || "1") + "_" + type + "_" + key);
 }
@@ -497,7 +600,7 @@ function handleEmergencyUnlock_(payload) {
   const allowed = { all: true, gym_create: true, member_join: true, login: true, vote_all: true, vote_char: true };
   if (!allowed[scope]) throw new PublicError_("BAD_SCOPE", "해제 범위가 올바르지 않습니다.");
   const charCode = scope === "vote_char" ? validateCharCode_(payload.charCode) : "";
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const targets = [];
   Object.keys(props.getProperties()).forEach(function(key) {
     if (key.indexOf("HIST_") === 0) { if (scope === "all") targets.push(key); return; }
@@ -516,7 +619,7 @@ function handleEmergencyUnlock_(payload) {
 
 function verifyOwnerRecoveryPin_(pin) {
   if (!pin) return false;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const expected = props.getProperty("OWNER_RECOVERY_PIN_HASH");
   if (expected) return constantTimeEqual_(ownerPinHash_(pin), expected);
   const raw = props.getProperty("OWNER_RECOVERY_PIN");
@@ -526,7 +629,7 @@ function ownerPinHash_(pin) {
   return bytesToHex_(Utilities.computeHmacSha256Signature(String(pin), getTokenSigningKey_(), Utilities.Charset.UTF_8));
 }
 function clearSecurityLocksByOwner() {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let count = 0;
   Object.keys(props.getProperties()).forEach(function(key) {
     if (key.indexOf("LOCK_") === 0 || key.indexOf("HIST_") === 0) { props.deleteProperty(key); count += 1; }
@@ -538,10 +641,10 @@ function clearSecurityLocksByOwner() {
 function clearAllLocks() { return clearSecurityLocksByOwner(); }
 
 function sendDiscordAlert_(title, description, fields) {
-  const url = PropertiesService.getScriptProperties().getProperty("DISCORD_WEBHOOK_URL");
+  const url = scriptProps_().getProperty("DISCORD_WEBHOOK_URL");
   if (!url) return;
   try {
-    UrlFetchApp.fetch(url, {
+    timedFetch_(url, {
       method: "post",
       contentType: "application/json",
       muteHttpExceptions: true,
@@ -567,7 +670,7 @@ function handleLogin(payload) {
   const memberName = validateDisplayName_(payload.memberName, "닉네임", 12);
   const pin = validatePin_(payload.pin, "PIN");
   const rateKey = hashIdentifier_(gymCode + "|" + memberName);
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   if (parseInt(props.getProperty(rateLockKey_("LOGIN", rateKey)) || "0", 10) > Date.now()) throw new PublicError_("RATE_LIMITED", rateLimitMessage_("LOGIN"));
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const memberSheet = requireSheet_(ss, "Member_DB");
@@ -731,7 +834,7 @@ function handleResetPin(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   const oldPin = validatePin_(payload.oldPin, "현재 PIN");
   const newPin = validatePin_(payload.newPin, "새 PIN");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -742,7 +845,7 @@ function handleResetPin(payload) {
       PMEX_REQUEST_CONTEXT.authResponse.adminRevoked = true;
     }
     const rateKey = hashIdentifier_(member.userId + "|pin_reset");
-    const props = PropertiesService.getScriptProperties();
+    const props = scriptProps_();
     if (parseInt(props.getProperty(rateLockKey_("PIN_RESET", rateKey)) || "0", 10) > Date.now()) throw new PublicError_("RATE_LIMITED", rateLimitMessage_("PIN_RESET"));
     if (!pinMatches_(member.row[member.headers.PIN], oldPin, "member")) {
       recordFailure_("PIN_RESET", rateKey, PMEX_LIMITS.PIN_RESET);
@@ -781,13 +884,13 @@ function handleVerifyAdminPin(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
   const pin = validatePin_(payload.adminPin, "관리자 PIN");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   try {
     assertNoPendingAtomic_(member.gymCode);
     refreshMemberContextUnderLock_(member);
     const rateKey = hashIdentifier_(member.gymCode + "|admin");
-    const props = PropertiesService.getScriptProperties();
+    const props = scriptProps_();
     if (parseInt(props.getProperty(rateLockKey_("ADMIN_LOGIN", rateKey)) || "0", 10) > Date.now()) {
       throw new PublicError_("RATE_LIMITED", rateLimitMessage_("ADMIN_LOGIN"));
     }
@@ -813,7 +916,7 @@ function handleAdminResetMemberPin(payload) {
   if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
   const targetUserId = validateUserId_(payload.targetUserId);
   const newPin = validatePin_(payload.newPin, "새 PIN");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -881,7 +984,7 @@ function handleUpdateNotice(payload) {
 function handleChangeAdminPin(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   const newPin = validatePin_(payload.newPin, "새 관리자 PIN");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -1029,12 +1132,17 @@ function handleGetTierList(payload) {
 function handleGetMyVote(payload) {
   const charCode = validateCharCode_(payload.charCode);
   const member = PMEX_REQUEST_CONTEXT.member;
+  // Only the code column and one vote cell: not the whole sheet with every vote ever cast.
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Char_DB");
-  const data = sheet.getDataRange().getValues();
-  const layout = charDbLayout_(data[0]);
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === charCode) {
-      const votes = parseJsonObject_(data[i][layout.vote]);
+  const count = Math.max(0, sheet.getLastRow() - 1);
+  const codes = count ? sheet.getRange(2, 1, count, 1).getValues() : [];
+  for (let i = 0; i < codes.length; i++) {
+    if (String(codes[i][0]) === charCode) {
+      const layout = charDbLayoutFromSheet_(sheet);
+      const cell = sheet.getRange(i + 2, 1, 1, layout.width).getValues()[0];
+      // An unlocked read can race a row move; never answer with another character's votes.
+      if (String(cell[0]) !== charCode) throw new PublicError_("CHAR_ROW_CHANGED", "캐릭터 위치가 변경되었습니다. 잠시 후 다시 시도해 주세요.");
+      const votes = parseJsonObject_(cell[layout.vote]);
       return createResponse(true, "투표 내역 조회 성공", { charCode: charCode, vote: votes[member.userId] || null });
     }
   }
@@ -1048,7 +1156,7 @@ function handleSubmitVote(payload) {
   const reqLevel = validateInteger_(payload.reqLevel, 1, 6, "권장 레벨");
   assertRateAllowed_("VOTE_GLOBAL", "GLOBAL", PMEX_LIMITS.VOTE_GLOBAL);
   assertRateAllowed_("VOTE_CHAR", charCode, PMEX_LIMITS.VOTE_CHAR);
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.STRATEGY_LOCK_MS)) throw busyError_();
   let row;
   let votes;
@@ -1173,10 +1281,10 @@ function buildTierItem_(row, layout) {
   };
 }
 
-function getTierVersion_() { return PropertiesService.getScriptProperties().getProperty("TIER_DATA_VERSION") || "1"; }
+function getTierVersion_() { return scriptProps_().getProperty("TIER_DATA_VERSION") || "1"; }
 function invalidateTierCache_() {
   const version = String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6);
-  PropertiesService.getScriptProperties().setProperty("TIER_DATA_VERSION", version);
+  scriptProps_().setProperty("TIER_DATA_VERSION", version);
   return version;
 }
 function updateTierCache() { return invalidateTierCache_(); }
@@ -1272,7 +1380,7 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
 
 function saveSpecTierCutoffs_(cutoffs) {
   const json = JSON.stringify({ at: Date.now(), cutoffs: cutoffs });
-  try { PropertiesService.getScriptProperties().setProperty(PMEX_SPEC_CUTOFF_KEY, json); } catch (ignore) {}
+  try { scriptProps_().setProperty(PMEX_SPEC_CUTOFF_KEY, json); } catch (ignore) {}
   try { CacheService.getScriptCache().put(PMEX_SPEC_CUTOFF_KEY, json, PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
 }
 
@@ -1281,7 +1389,7 @@ function readStoredSpecTierCutoffs_() {
   let raw = null;
   try { raw = cache.get(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {}
   let fromCache = !!raw;
-  if (!raw) { try { raw = PropertiesService.getScriptProperties().getProperty(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {} }
+  if (!raw) { try { raw = scriptProps_().getProperty(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {} }
   if (!raw) return null;
   try {
     const stored = JSON.parse(raw);
@@ -1435,7 +1543,7 @@ function handleBatchStrategyUpdate(payload) {
   if (!Array.isArray(payload.actions) || !payload.actions.length) throw new PublicError_("EMPTY_ACTIONS", "저장할 전략 변경사항이 없습니다.");
   if (payload.actions.length > PMEX_CONFIG.MAX_ACTIONS) throw new PublicError_("TOO_MANY_ACTIONS", "한 번에 저장할 변경사항이 너무 많습니다.");
   const ownsLock = !PMEX_REQUEST_CONTEXT.strategyWriteLockHeld;
-  const lock = ownsLock ? LockService.getScriptLock() : null;
+  const lock = ownsLock ? scriptLock_() : null;
   if (ownsLock && !lock.tryLock(PMEX_CONFIG.STRATEGY_LOCK_MS)) throw busyError_();
   try {
     if (ownsLock) assertNoPendingAtomic_(member.gymCode);
@@ -1673,7 +1781,7 @@ function handleBatchStrategyUpdate(payload) {
 // Exactly-once *effects* for strategy batches, with durable reconciliation.
 // The owner must enable Google Sheets API and run setupStrategyOperationLog() once.
 function setupStrategyOperationLog() {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw busyError_();
   try {
     assertNoPendingAtomic_();
@@ -1753,7 +1861,7 @@ function atomicUpdateCells_(sheet, row, column, matrix) {
 }
 // One bounded ledger; old single-entry intent remains readable and globally blocking.
 function pendingAtomics_() {
-  const raw = PropertiesService.getScriptProperties().getProperty(PMEX_PENDING_ATOMIC_KEY);
+  const raw = scriptProps_().getProperty(PMEX_PENDING_ATOMIC_KEY);
   if (!raw) return [];
   let value;
   try { value = JSON.parse(raw); } catch (_) {}
@@ -1768,23 +1876,37 @@ function pendingAtomics_() {
 }
 function pendingCorrupt_() { return new PublicError_("TX_PENDING", "저장 확인 정보가 손상되어 소유자 확인이 필요합니다.", { operationState: "unknown" }); }
 function pendingAtomic_() { return pendingAtomics_()[0] || null; }
-function persistPendingAtomics_(list) {
-  const props = PropertiesService.getScriptProperties();
-  if (!list.length) { props.deleteProperty(PMEX_PENDING_ATOMIC_KEY); return; }
+function encodePendingAtomics_(list) {
   const encoded = JSON.stringify(list.length === 1 ? list[0] : { version: 2, operations: list });
   if (list.length > 8 || encoded.length > 8000) throw new PublicError_("TX_CAPACITY", "확인 대기 중인 저장이 많습니다. 소유자가 저장 상태를 확인해야 합니다.", { operationState: "not_committed" });
-  props.setProperty(PMEX_PENDING_ATOMIC_KEY, encoded);
+  return encoded;
+}
+function persistPendingAtomics_(list) {
+  const props = scriptProps_();
+  if (!list.length) { props.deleteProperty(PMEX_PENDING_ATOMIC_KEY); return; }
+  props.setProperty(PMEX_PENDING_ATOMIC_KEY, encodePendingAtomics_(list));
 }
 function removePendingAtomic_(id) { persistPendingAtomics_(pendingAtomics_().filter(function(p) { return p.id !== id; })); }
 function finishAtomic_(pending) {
+  // Version effects and the shrunken pending ledger go out in one setProperties call.
+  const updates = {};
   if (pending.effects) {
-    const props = PropertiesService.getScriptProperties();
     Object.keys(pending.effects).forEach(function(key) {
       if (!/^(AUTH_VERSION_(USER|GYM_ADMIN)_|GYM_DATA_VERSION_|TIER_DATA_VERSION$)/.test(key) || typeof pending.effects[key] !== "string") throw pendingCorrupt_();
-      props.setProperty(key, pending.effects[key]);
+      updates[key] = pending.effects[key];
     });
-  } else bumpGymDataVersion_(pending.gym);
-  removePendingAtomic_(pending.id); // Never erase another gym's unresolved request.
+  } else updates["GYM_DATA_VERSION_" + pending.gym] = String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6);
+  // Never erase another gym's unresolved request.
+  const remaining = pendingAtomics_().filter(function(p) { return p.id !== pending.id; });
+  const props = scriptProps_();
+  if (remaining.length) {
+    updates[PMEX_PENDING_ATOMIC_KEY] = encodePendingAtomics_(remaining);
+    props.setProperties(updates);
+  } else {
+    // Effects first: a crash in between leaves the intent in place and it is re-applied.
+    props.setProperties(updates);
+    props.deleteProperty(PMEX_PENDING_ATOMIC_KEY);
+  }
 }
 function pendingAffects_(pending, gymScope) {
   return !gymScope || pending.kind !== "strategy" || pending.gym === gymScope;
@@ -1816,7 +1938,7 @@ function guardAtomicRequest_(payload, action) {
   if (!list.length) return;
   const scope = payload ? atomicRequestGym_(payload, action) : null;
   if (!list.some(function(p) { return pendingAffects_(p, scope); })) return;
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.STRATEGY_LOCK_MS)) throw busyError_();
   try { assertNoPendingAtomic_(scope); } finally { lock.releaseLock(); }
 }
@@ -1824,24 +1946,25 @@ function guardAtomicRequest_(payload, action) {
 // Admission control for this app's REST writes, under the same ScriptLock.
 // Counts attempted writes conservatively, including explicit remote rejection.
 function atomicWriteWindow_() {
-  const raw = PropertiesService.getScriptProperties().getProperty("PMEX_ATOMIC_WRITE_WINDOW");
+  const raw = scriptProps_().getProperty("PMEX_ATOMIC_WRITE_WINDOW");
   let value;
   try { value = raw ? JSON.parse(raw) : { at: [], blockedUntil: 0 }; } catch (_) {}
   if (!value || !Array.isArray(value.at) || value.at.length > 45 || !Number.isFinite(value.blockedUntil) || value.at.some(function(t) { return !Number.isFinite(t); })) throw new PublicError_("TX_THROTTLED", "서버 저장 대기 정보를 확인해야 합니다.", { operationState: "not_committed", retryAfterSeconds: 60 });
   value.at = value.at.filter(function(t) { return t > Date.now() - 60000; });
   return value;
 }
+// Returns the admitted window as JSON; the caller stores it together with the pending intent.
 function admitAtomicWrite_() {
   const window = atomicWriteWindow_(), now = Date.now();
   const retryAt = Math.max(window.blockedUntil, window.at.length >= 45 ? Math.min.apply(null, window.at) + 60000 : 0);
   if (retryAt > now) throw new PublicError_("TX_THROTTLED", "저장 요청이 몰려 잠시 대기합니다. 대기 후 다시 저장해 주세요.", { operationState: "not_committed", retryAfterSeconds: Math.max(1, Math.ceil((retryAt - now) / 1000)) });
   window.at.push(now);
-  PropertiesService.getScriptProperties().setProperty("PMEX_ATOMIC_WRITE_WINDOW", JSON.stringify(window));
+  return JSON.stringify(window);
 }
 function pauseAtomicWrites_() {
   const window = atomicWriteWindow_();
   window.blockedUntil = Math.max(window.blockedUntil, Date.now() + 60000);
-  PropertiesService.getScriptProperties().setProperty("PMEX_ATOMIC_WRITE_WINDOW", JSON.stringify(window));
+  scriptProps_().setProperty("PMEX_ATOMIC_WRITE_WINDOW", JSON.stringify(window));
 }
 function commitStrategyOperation_(ss, operation, writes, receipt) {
   writes.push({ appendCells: { sheetId: operation.sheet.getSheetId(), rows: atomicRows_([[
@@ -1852,17 +1975,20 @@ function commitStrategyOperation_(ss, operation, writes, receipt) {
   const pending = { id: operation.id, actor: operation.actor, gym: operation.gym, hash: operation.hash, startedAt: new Date().toISOString() };
   if (operation.effects) pending.effects = operation.effects;
   if (operation.kind === "strategy" && !operation.effects) pending.kind = "strategy";
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   // This intent is durable BEFORE contacting Sheets. CacheService eviction is irrelevant.
   const token = ScriptApp.getOAuthToken();
   SpreadsheetApp.flush();
   const waiting = pendingAtomics_();
   if (waiting.some(function(p) { return pendingAffects_(p, pending.kind === "strategy" ? pending.gym : null); })) throw pendingCorrupt_();
   if (waiting.length >= 8) throw new PublicError_("TX_CAPACITY", "확인 대기 중인 저장이 많습니다. 소유자가 저장 상태를 확인해야 합니다.", { operationState: "not_committed" });
-  admitAtomicWrite_();
-  persistPendingAtomics_(waiting.concat([pending]));
+  // Admission window and the durable intent in one property write, before contacting Sheets.
+  const admitted = {};
+  admitted.PMEX_ATOMIC_WRITE_WINDOW = admitAtomicWrite_();
+  admitted[PMEX_PENDING_ATOMIC_KEY] = encodePendingAtomics_(waiting.concat([pending]));
+  props.setProperties(admitted);
   try {
-    const response = UrlFetchApp.fetch("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(ss.getId()) + ":batchUpdate", {
+    const response = timedFetch_("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(ss.getId()) + ":batchUpdate", {
       method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + token }, payload: body, muteHttpExceptions: true
     });
     const status = response.getResponseCode();
@@ -1884,7 +2010,7 @@ function commitStrategyOperation_(ss, operation, writes, receipt) {
 
 // Owner diagnostics do not discard unresolved intent, even when no receipt is visible.
 function inspectPendingStrategyCommit() {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw busyError_();
   try {
     const before = pendingAtomics_();
@@ -1903,7 +2029,7 @@ function inspectPendingStrategyCommit() {
 // Optional daily owner trigger. Keep seven days of receipts; unseen operations
 // older than 24 hours are rejected, so removal cannot make an old ID executable.
 function pruneCommittedStrategyOperations() {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw busyError_();
   try {
     assertNoPendingAtomic_();
@@ -1953,7 +2079,7 @@ function handleUpdateMemberTickets(payload) {
   validateBattleRulesVersion_(payload);
   const issuedLimit = getIssuedTicketLimit_();
   if (issuedLimit !== null && usedTickets > issuedLimit) throw new PublicError_("TICKET_LIMIT", "현재 지급된 티켓보다 큰 값으로 수정할 수 없습니다.");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.STRATEGY_LOCK_MS)) throw busyError_();
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -1982,7 +2108,7 @@ function handleUpdateMemberTickets(payload) {
 // Only the script owner can edit these settings; request payloads are never used.
 function getServerBattleConfig_() {
   if (PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.battleConfig) return PMEX_REQUEST_CONTEXT.battleConfig;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const configUrl = String(props.getProperty("BATTLE_CONFIG_URL") || "").trim();
   if (configUrl) {
     const config = readBattleConfigUrl_(configUrl);
@@ -2023,22 +2149,37 @@ function readBattleConfigUrl_(url, forceRefresh) {
   try {
     // Rotate the URL to reduce stale CDN responses; owner refresh uses a unique timestamp.
     const fetchUrl = url + (url.indexOf("?") >= 0 ? "&" : "?") + "pmex_config=" + (forceRefresh ? Date.now() : Math.floor(Date.now() / 60000));
-    const response = UrlFetchApp.fetch(fetchUrl, { method: "get", followRedirects: false, muteHttpExceptions: true });
+    const response = timedFetch_(fetchUrl, { method: "get", followRedirects: false, muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) throw new Error("Config HTTP error");
     const raw = response.getContentText();
     if (raw.length > 50000) throw new Error("Config too large");
     const config = validateBattleConfig_(JSON.parse(raw));
-    try { cache.put(key, JSON.stringify({ until: Date.now() + 60000, config: config }), 60); } catch (_) {}
+    const ttl = PMEX_CONFIG.BATTLE_CONFIG_CACHE_SECONDS;
+    try {
+      cache.put(key, JSON.stringify({ until: Date.now() + ttl * 1000, config: config }), ttl);
+      cache.put(key + "_LAST", JSON.stringify(config), PMEX_CONFIG.BATTLE_CONFIG_STALE_SECONDS);
+    } catch (_) {}
     return config;
   } catch (_) {
-    // Do not silently authorize writes using an older season on failed refresh.
-    // A short failure cache avoids retrying GitHub on every subsequent app request.
+    // A brief outage of the config host must not reject every save: keep serving the last
+    // config this script fetched successfully (at most BATTLE_CONFIG_STALE_SECONDS old) and
+    // try the URL again in a minute. An owner refresh never falls back.
+    if (!forceRefresh) {
+      let last = null;
+      try { last = validateBattleConfig_(JSON.parse(cache.get(key + "_LAST") || "null")); } catch (_) { last = null; }
+      if (last) {
+        try { cache.put(key, JSON.stringify({ until: Date.now() + 60000, config: last, stale: true }), 60); } catch (_) {}
+        return last;
+      }
+    }
+    // No known-good config: do not guess a season. A short failure cache avoids retrying
+    // the host on every subsequent app request.
     try { cache.put(key, JSON.stringify({ until: Date.now() + 15000, error: true }), 15); } catch (_) {}
     throw new PublicError_("BATTLE_CONFIG_FETCH_FAILED", "배틀 JSON을 불러오지 못했습니다. 파일 주소와 JSON 내용을 확인해 주세요.");
   }
 }
 function refreshBattleConfigFromUrl() {
-  const url = String(PropertiesService.getScriptProperties().getProperty("BATTLE_CONFIG_URL") || "").trim();
+  const url = String(scriptProps_().getProperty("BATTLE_CONFIG_URL") || "").trim();
   if (!url) throw new PublicError_("BATTLE_CONFIG_URL_INVALID", "BATTLE_CONFIG_URL을 먼저 설정해 주세요.");
   try { CacheService.getScriptCache().remove(battleConfigUrlCacheKey_(url)); } catch (_) {}
   if (PMEX_REQUEST_CONTEXT) { delete PMEX_REQUEST_CONTEXT.battleConfig; delete PMEX_REQUEST_CONTEXT.battleRulesVersion; }
@@ -2230,7 +2371,7 @@ function executeBackup_(subPath, maxKeep, prefix) {
   const stamp = Utilities.formatDate(new Date(), "GMT+9", "yyyyMMdd_HHmm");
   DriveApp.getFileById(ss.getId()).makeCopy(prefix + "PMEX_DB_" + stamp, target);
   cleanupBackups_(target, maxKeep);
-  PropertiesService.getScriptProperties().setProperty("LAST_REGULAR_BACKUP_AT", new Date().toISOString());
+  scriptProps_().setProperty("LAST_REGULAR_BACKUP_AT", new Date().toISOString());
   return true;
 }
 function getOrCreateFolder_(parent, name) {
@@ -2250,7 +2391,7 @@ function cleanupBackups_(folder, maxKeep) {
 
 function runAutomatedCleanup() {
   if (!hasRecentBackup_()) throw new Error("Automated cleanup stopped: no backup within the last 7 days.");
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw new Error("Automated cleanup skipped: database is busy.");
   try {
     assertNoPendingAtomic_();
@@ -2286,14 +2427,14 @@ function runAutomatedCleanup() {
   } finally { releaseSheetWriteLock_(lock); }
 }
 function hasRecentBackup_() {
-  const value = PropertiesService.getScriptProperties().getProperty("LAST_REGULAR_BACKUP_AT");
+  const value = scriptProps_().getProperty("LAST_REGULAR_BACKUP_AT");
   const time = cleanupTimestamp_(value);
   return time !== null && time <= Date.now() && time > Date.now() - 7 * 86400000;
 }
 
 // Owner/editor-only preview: reads the same data and selection logic, never writes.
 function previewAutomatedCleanup() {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw new Error("Cleanup preview skipped: database is busy.");
   try {
     assertNoPendingAtomic_();
@@ -2311,7 +2452,7 @@ function previewAutomatedCleanup() {
 function previewLegacyPins() { return migrateLegacyPins_(true); }
 function migrateLegacyPins() { return migrateLegacyPins_(false); }
 function migrateLegacyPins_(dryRun) {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw new Error("Legacy PIN migration skipped: database is busy.");
   try {
     assertNoPendingAtomic_();
@@ -2346,7 +2487,7 @@ function migrateLegacyPins_(dryRun) {
 // 180-day automatic cleanup. Put codes in Script Property PMEX_REMOVE_GYM_CODES (comma separated),
 // run previewListedGymRemoval() first, then removeListedGyms().
 function listedGymCodes_() {
-  const raw = String(PropertiesService.getScriptProperties().getProperty("PMEX_REMOVE_GYM_CODES") || "");
+  const raw = String(scriptProps_().getProperty("PMEX_REMOVE_GYM_CODES") || "");
   const codes = raw.split(/[\s,]+/).map(normalizeGymCode_).filter(function(code) { return code && code !== "GYM-0000"; });
   if (!codes.length) throw new Error("Set Script Property PMEX_REMOVE_GYM_CODES first.");
   return codes;
@@ -2387,7 +2528,7 @@ function previewListedGymRemoval() {
 }
 function removeListedGyms() {
   const codes = listedGymCodes_();
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(5000)) throw new Error("Gym removal skipped: database is busy.");
   try {
     assertNoPendingAtomic_();
@@ -2406,7 +2547,7 @@ function removeListedGyms() {
     plan.gymRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { gymSheet.deleteRow(row); });
     plan.gymCodes.forEach(function(code) { bumpAuthVersion_("GYM_ADMIN", code); bumpGymDataVersion_(code); });
     if (plan.membersToDetach.length) bumpGymDataVersion_("GYM-0000");
-    PropertiesService.getScriptProperties().deleteProperty("PMEX_REMOVE_GYM_CODES");
+    scriptProps_().deleteProperty("PMEX_REMOVE_GYM_CODES");
     const result = { removedGyms: plan.gymCodes.length, detachedMembers: plan.membersToDetach.length, notFound: plan.notFound };
     console.log(JSON.stringify(result));
     return result;
@@ -2553,7 +2694,7 @@ function syncDailyVoteTiers() {
 
 function deleteUserVotesManually() {
   return withSheetWriteLock_(function() {
-    const props = PropertiesService.getScriptProperties();
+    const props = scriptProps_();
     const userId = props.getProperty("MANUAL_DELETE_VOTE_USER_ID");
     if (!userId) throw new Error("Set MANUAL_DELETE_VOTE_USER_ID in Script Properties first.");
     const changed = deleteVotesWithoutPreserving_([userId]);
@@ -2590,7 +2731,7 @@ function validateDatabaseSchema() {
 // Owner/editor-only preflight. One read-only Sheets REST call, no sheet/property writes.
 // Editor-only diagnostic. No PIN, token or secret is returned or logged.
 function inspectTokenCodec_() {
-  if (!PropertiesService.getScriptProperties().getProperty("TOKEN_SIGNING_KEY")) return { ok: false, error: "SIGNING_KEY_MISSING" };
+  if (!scriptProps_().getProperty("TOKEN_SIGNING_KEY")) return { ok: false, error: "SIGNING_KEY_MISSING" };
   try {
     const token = createSignedToken_({ type: "member_access", sub: "diagnostic", gymCode: "GYM-0000", authVersion: "1" }, 60);
     const result = verifySignedToken_(token, "member_access");
@@ -2600,7 +2741,7 @@ function inspectTokenCodec_() {
 
 function checkDeploymentReadiness() {
   const report = { appVersion: PMEX_APP_VERSION, schema: validateDatabaseSchema() };
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   report.security = { signingKeyConfigured: !!props.getProperty("TOKEN_SIGNING_KEY"),
     ownerRecoveryConfigured: !!props.getProperty("OWNER_RECOVERY_PIN_HASH"),
     webhookConfigured: !!props.getProperty("DISCORD_WEBHOOK_URL") };
@@ -2639,7 +2780,7 @@ function releaseSheetWriteLock_(lock) {
 }
 
 function withSheetWriteLock_(work, gymScope) {
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   let flushed = false;
   const flush = function() { SpreadsheetApp.flush(); flushed = true; };
@@ -2766,7 +2907,7 @@ function touchMemberLastLogin_(member, force, loginPin) {
   if (!force && last !== null && Date.now() - last <= 12 * 3600000) return;
   // Re-resolve the user under the cleanup lock: row numbers can move after a delete.
   // This path runs at most once per 12 hours of ordinary auto-login activity.
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw new PublicError_("SERVER_BUSY", "접속 기록을 갱신하는 중입니다. 잠시 후 다시 시도해 주세요.");
   try {
     assertNoPendingAtomic_(member.gymCode);
@@ -2876,10 +3017,10 @@ function removeUserFromStrategies_(gymCode, userId) {
   return dirty;
 }
 
-function getGymDataVersion_(gymCode) { return PropertiesService.getScriptProperties().getProperty("GYM_DATA_VERSION_" + gymCode) || "1"; }
+function getGymDataVersion_(gymCode) { return scriptProps_().getProperty("GYM_DATA_VERSION_" + gymCode) || "1"; }
 function bumpGymDataVersion_(gymCode) {
   const value = String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6);
-  PropertiesService.getScriptProperties().setProperty("GYM_DATA_VERSION_" + gymCode, value);
+  scriptProps_().setProperty("GYM_DATA_VERSION_" + gymCode, value);
   return value;
 }
 
@@ -2915,7 +3056,7 @@ function isPinHash_(value) { return /^PH1\$[a-f0-9]{64}$/.test(String(value || "
 function pinHashKey_(allowCreate) {
   const context = PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.action ? PMEX_REQUEST_CONTEXT : null;
   if (context && context.pinHashKey) return context.pinHashKey;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let key = props.getProperty("PIN_HASH_KEY");
   if (!key && allowCreate) {
     // All creation callers hold the existing login/admin/membership write lock.
@@ -3404,7 +3545,7 @@ function handleMembershipOperation_(payload, action) {
   const identity = membershipIdentity_(payload);
   // Initialize/read signing key before taking the transaction lock (no nested lock).
   const hash = action === "recoverMembershipOperation" ? null : membershipBodyHash_(payload, action);
-  const lock = LockService.getScriptLock();
+  const lock = scriptLock_();
   if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
   let started = false;
   try {
@@ -3417,7 +3558,7 @@ function handleMembershipOperation_(payload, action) {
           (hash && (String(row[3]) !== hash || receipt.action !== action))) throw new PublicError_("OPERATION_CONFLICT", "다른 내용의 회원 작업 식별자를 재사용할 수 없습니다.", { operationState: "unknown" });
       return membershipResultResponse_(receipt, identity.id, payload, true);
     }
-    const props = PropertiesService.getScriptProperties();
+    const props = scriptProps_();
     if (action === "recoverMembershipOperation") {
       if (identity.createdAt < Date.now()-86400000 || identity.createdAt > Date.now()+300000) throw new PublicError_("OPERATION_HISTORY_UNAVAILABLE", "보관된 처리 이력을 찾을 수 없습니다. 소유자가 현재 데이터를 확인해야 합니다.", {operationState:"unknown"});
       // A queued original request might not have begun. Tombstone it under the same lock.
@@ -3482,7 +3623,7 @@ function membershipResultResponse_(receipt, id, payload, replayed) {
   return createResponse(true, receipt.message, Object.assign(result,{operationId:id,operationState:"committed",membershipAction:receipt.action,replayed:!!replayed}));
 }
 function membershipCancellations_() {
-  const raw=PropertiesService.getScriptProperties().getProperty("MEMBERSHIP_CANCELLATIONS");
+  const raw=scriptProps_().getProperty("MEMBERSHIP_CANCELLATIONS");
   let entries={};try {if(raw)entries=JSON.parse(raw);}catch(error){throw new PublicError_("TX_PENDING","회원 작업 취소 확인 정보가 손상되었습니다.",{operationState:"unknown"});}
   if(!entries || Array.isArray(entries) || typeof entries!=="object")throw new PublicError_("TX_PENDING","회원 작업 취소 확인 정보가 손상되었습니다.",{operationState:"unknown"});
   Object.keys(entries).forEach(function(id){const m=/^OP-(\d{13})-/.exec(id);if(!m||Number(m[1])<Date.now()-2*86400000)delete entries[id];});
@@ -3492,13 +3633,13 @@ function cancelMembershipIdentity_(id) {
   const entries=membershipCancellations_();
   if(!entries[id]&&Object.keys(entries).length>=40)throw new PublicError_("RECOVERY_CAPACITY","미처리 확인 요청이 많습니다. 잠시 후 다시 확인하거나 소유자에게 문의해 주세요.",{operationState:"unknown"});
   entries[id]=true;
-  PropertiesService.getScriptProperties().setProperty("MEMBERSHIP_CANCELLATIONS",JSON.stringify(entries));
+  scriptProps_().setProperty("MEMBERSHIP_CANCELLATIONS",JSON.stringify(entries));
 }
 // Optional owner trigger; expired IDs cannot start new writes after tombstone cleanup.
 function pruneCancelledMembershipOperations() {
-  const lock=LockService.getScriptLock();if(!lock.tryLock(2000))throw busyError_();
+  const lock=scriptLock_();if(!lock.tryLock(2000))throw busyError_();
   try {
-    const entries=membershipCancellations_();PropertiesService.getScriptProperties().setProperty("MEMBERSHIP_CANCELLATIONS",JSON.stringify(entries));
+    const entries=membershipCancellations_();scriptProps_().setProperty("MEMBERSHIP_CANCELLATIONS",JSON.stringify(entries));
     return {retained:Object.keys(entries).length};
   } finally {lock.releaseLock();}
 }
