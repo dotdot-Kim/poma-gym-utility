@@ -25,6 +25,10 @@
         .home-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 15px 0; border-bottom: 2px solid #eee; margin-bottom: 15px; }
         .home-header h2 { font-size: 20px; font-weight: 900; color: var(--primary); }
         .home-header span { font-size: 12px; color: gray; }
+        .inquiry-pill { width: auto; margin: 0; padding: 5px 10px; border: 1px solid #ccd3dd; border-radius: 999px; background: #fff; color: #555; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+        .inquiry-link { width: 100%; margin: 14px 0 0; padding: 8px; border: none; background: transparent; color: #666; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+        .inquiry-choice { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #dde2ea; border-radius: 10px; background: #f8f9fb; color: #222; font-size: 15px; font-weight: 800; text-decoration: none; }
+        .inquiry-choice img { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
         
         /* ====================================================
             1. 홈 화면 프로필 레이아웃 수정
@@ -1329,6 +1333,7 @@
         <button class="btn-outline" onclick="app.openModal('modal-register')">신규 멤버 가입</button>
         <hr style="margin: 20px 0;">
         <button class="btn-accent" onclick="app.openModal('modal-create-gym')">새 체육관 개설</button>
+        <button type="button" class="inquiry-link" onclick="app.openModal('modal-inquiry')">문의하기</button>
         <div id="login-version-tap" class="app-version-tap">PMEX GYM APP v<span id="login-version-text"></span></div>
     </div>
 
@@ -1341,7 +1346,10 @@
                         <h2 id="home-gym-name">체육관 불러오는 중...</h2>
                         <span id="home-gym-code">GYM-CODE</span>
                     </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                    <button type="button" class="inquiry-pill" onclick="app.openModal('modal-inquiry')">문의하기</button>
                     <button type="button" style="width: 34px; height: 34px; margin: 0; padding: 4px; border: none; background: transparent; cursor: pointer; flex-shrink: 0;" onclick="app.openModal('modal-options')" title="옵션" aria-label="옵션"><img src="./icons/ui/gear.png" alt="" style="width: 26px; height: 26px; object-fit: contain; display: block;"></button>
+                    </div>
                 </div>
                 
                 <div class="compact-profile">
@@ -1588,6 +1596,16 @@
         <div id="detail-user-candies" style="display:flex; flex-wrap:wrap; gap:5px; justify-content:center; margin-bottom: 12px;"></div>
         <div id="detail-chars-grid" class="grid-chars"></div>
         <button class="btn-outline" style="margin-top: 20px;" onclick="app.closeModal('modal-user-detail')">닫기</button>
+    </div>
+</div>
+
+<div id="modal-inquiry" class="modal-overlay" onclick="app.closeModal('modal-inquiry')">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <h3>문의하기</h3>
+        <p style="margin:6px 0 12px; font-size:13px; color:#666;">문의할 곳을 골라 주세요. 새 창으로 열립니다.</p>
+        <a class="inquiry-choice" href="https://gall.dcinside.com/pokemonmasters/334346" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/dc.png" alt="" width="40" height="40"><span>디시에 문의</span></a>
+        <a class="inquiry-choice" href="https://discord.gg/MRdcYszqj2" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/discord.png" alt="" width="40" height="40"><span>디코에 문의</span></a>
+        <button class="btn-outline" onclick="app.closeModal('modal-inquiry')">닫기</button>
     </div>
 </div>
 
