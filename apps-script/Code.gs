@@ -30,6 +30,11 @@ const PMEX_CONFIG = Object.freeze({
   STRATEGY_FULL_READ_MAX_GYMS: 8, // Small sheets keep one values read; larger sheets use the A:B directory.
   MEMBERSHIP_LOCK_MS: 10000,
   TIER_CACHE_SECONDS: 600,
+  TIER_PUBLISH_SECONDS: 600, // Votes change everyone's tier version at most this often.
+  TIER_PUBLISH_MARGIN_SECONDS: 20,
+  MEMBER_VERIFIED_SECONDS: 600, // A sheet-verified login is trusted this long for read-only requests.
+  GYM_VIEW_CACHE_SECONDS: 21600,
+  CACHE_MAX_CHUNKS: 8,
   BATTLE_CONFIG_CACHE_SECONDS: 600, // Season config is re-fetched from its URL at most this often.
   BATTLE_CONFIG_STALE_SECONDS: 21600, // A failed refresh keeps serving the last good config this long.
   TIER_CACHE_CHUNK_CHARS: 25000
@@ -109,6 +114,9 @@ const PMEX_DEBUFF_KEYS = Object.freeze({
 const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion", "member_pin", "gym_name"]);
 const PMEX_MEMBERSHIP_ACTIONS = Object.freeze({ createGym: true, registerMember: true, leaveGym: true, transferGym: true, kickMember: true, deleteMember: true, reissueGymCode: true });
 const PMEX_PUBLIC_ACTIONS = Object.freeze({ createGym: true, registerMember: true, login: true, emergencyUnlock: true });
+// Read-only requests that can be answered without loading every member's roster.
+const PMEX_LIGHT_AUTH_ACTIONS = Object.freeze({ getGymData: true, getStrategyData: true, getTierList: true, getMyVote: true });
+const PMEX_MEMBER_IDENTITY_COLUMNS = 7; // User_ID .. Last_Login
 const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
   kickMember: "kick",
   reissueGymCode: "reissue_code",
@@ -365,30 +373,131 @@ function authenticateMemberRequest_(payload, action) {
     usedRefresh = true;
   }
   const snapshotDataVersion = (action === "getGymData" || action === "getStrategyData") ? getGymDataVersion_(normalizeGymCode_(claims.gymCode)) : null;
-  const member = loadMemberContextById_(claims.sub);
-  if (!member) throw new PublicError_("AUTH_INVALID", "계정을 확인할 수 없습니다. 다시 로그인해 주세요.");
-  const currentGym = normalizeGymCode_(member.row[member.headers.GYM_Code]);
-  const currentVersion = getAuthVersion_("USER", claims.sub);
-  if (String(claims.authVersion) !== String(currentVersion) || normalizeGymCode_(claims.gymCode) !== currentGym) {
-    throw new PublicError_("AUTH_INVALID", "계정 또는 소속 정보가 변경되었습니다. 다시 로그인해 주세요.", { gymNotFound: true });
+  const light = !!PMEX_LIGHT_AUTH_ACTIONS[action];
+  let member = light ? loadLightMemberContext_(claims) : null;
+  if (!member) {
+    member = loadMemberContextById_(claims.sub);
+    if (!member) throw new PublicError_("AUTH_INVALID", "계정을 확인할 수 없습니다. 다시 로그인해 주세요.");
+    const currentGym = normalizeGymCode_(member.row[member.headers.GYM_Code]);
+    const currentVersion = getAuthVersion_("USER", claims.sub);
+    if (String(claims.authVersion) !== String(currentVersion) || normalizeGymCode_(claims.gymCode) !== currentGym) {
+      throw new PublicError_("AUTH_INVALID", "계정 또는 소속 정보가 변경되었습니다. 다시 로그인해 주세요.", { gymNotFound: true });
+    }
+    member.userId = String(member.row[member.headers.User_ID]);
+    member.gymCode = currentGym;
+    member.name = safeDisplayText_(stripPrefix_(member.row[member.headers.Name], "N_"), 12);
+    member.tier = String(member.row[member.headers.Tier] || "Beginner");
+    if (light) rememberVerifiedMember_(member.userId, claims.authVersion, member.gymCode);
   }
   member.snapshotDataVersion = snapshotDataVersion;
   member.authVersion = claims.authVersion;
-  member.userId = String(member.row[member.headers.User_ID]);
-  member.gymCode = currentGym;
-  member.name = safeDisplayText_(stripPrefix_(member.row[member.headers.Name], "N_"), 12);
-  member.tier = String(member.row[member.headers.Tier] || "Beginner");
   PMEX_REQUEST_CONTEXT.member = member;
   payload.userId = member.userId;
   payload.gymCode = member.gymCode;
-  payload.memberName = member.name;
-  payload.userTier = member.tier;
+  // Light contexts answered from the verified marker carry no name/tier; light actions never use them.
+  if (member.name !== undefined) payload.memberName = member.name;
+  if (member.tier !== undefined) payload.userTier = member.tier;
   const now = Math.floor(Date.now() / 1000);
   if (usedRefresh || action === "getGymData" || Number(claims.exp || 0) - now < 3600) {
     const tokens = issueMemberTokens_(member.userId, member.gymCode);
     PMEX_REQUEST_CONTEXT.authResponse.accessToken = tokens.accessToken;
     if (usedRefresh || action === "getGymData") PMEX_REQUEST_CONTEXT.authResponse.refreshToken = tokens.refreshToken;
   }
+}
+
+// Light member context ---------------------------------------------------------
+// Read-only requests skip the full Member_DB read (every roster of every user):
+//  1. a marker left by a sheet-verified request in the last 10 minutes, or
+//  2. the identity columns only (User_ID .. Last_Login).
+// Any doubt returns null and the caller falls back to the full, authoritative path.
+// App-driven membership changes are still caught at once: they bump the user's auth version
+// (kick/leave/transfer/delete/cleanup) or the old gym's data version (code reissue).
+function memberVerifiedKey_(userId) { return "PMEX_MEMBER_OK_" + userId; }
+function rememberVerifiedMember_(userId, authVersion, gymCode) {
+  try { CacheService.getScriptCache().put(memberVerifiedKey_(userId), String(authVersion) + "|" + gymCode, PMEX_CONFIG.MEMBER_VERIFIED_SECONDS); } catch (ignore) {}
+}
+function loadLightMemberContext_(claims) {
+  try {
+    const userId = String(claims.sub || "");
+    const gymCode = normalizeGymCode_(claims.gymCode);
+    if (!/^U-[A-Z0-9]{6,20}$/.test(userId) || !gymCode) return null;
+    if (String(claims.authVersion) !== String(getAuthVersion_("USER", userId))) return null;
+    const member = { light: true, userId: userId, gymCode: gymCode };
+    let marker = null;
+    try { marker = CacheService.getScriptCache().get(memberVerifiedKey_(userId)); } catch (ignore) {}
+    if (marker === String(claims.authVersion) + "|" + gymCode) return member;
+    const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Member_DB");
+    const rows = sheet.getLastRow();
+    const width = PMEX_MEMBER_IDENTITY_COLUMNS;
+    if (rows < 2 || sheet.getLastColumn() < width) return null;
+    const data = sheet.getRange(1, 1, rows, width).getValues();
+    for (let c = 0; c < width; c++) if (String(data[0][c]) !== PMEX_HEADERS.Member_DB[c]) return null;
+    const headers = headerMap_(data[0]);
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][headers.User_ID]) !== userId) continue;
+      if (normalizeGymCode_(data[i][headers.GYM_Code]) !== gymCode) return null;
+      member.sheet = sheet;
+      member.headers = headers;
+      member.rowIndex = i + 1;
+      member.row = data[i];
+      member.name = safeDisplayText_(stripPrefix_(data[i][headers.Name], "N_"), 12);
+      member.tier = String(data[i][headers.Tier] || "Beginner");
+      rememberVerifiedMember_(userId, claims.authVersion, gymCode);
+      return member;
+    }
+    return null;
+  } catch (error) { return null; }
+}
+// Upgrade a light context to the full one (whole Member_DB) with the same checks as a full login.
+function ensureFullMember_(member) {
+  if (!member || !member.light) return member;
+  const full = loadMemberContextById_(member.userId);
+  if (!full) throw new PublicError_("AUTH_INVALID", "계정을 확인할 수 없습니다. 다시 로그인해 주세요.");
+  if (normalizeGymCode_(full.row[full.headers.GYM_Code]) !== member.gymCode ||
+      (member.authVersion !== undefined && String(member.authVersion) !== String(getAuthVersion_("USER", member.userId)))) {
+    throw new PublicError_("AUTH_INVALID", "계정 또는 소속 정보가 변경되었습니다. 다시 로그인해 주세요.", { gymNotFound: true });
+  }
+  member.sheet = full.sheet;
+  member.data = full.data;
+  member.headers = full.headers;
+  member.rowIndex = full.rowIndex;
+  member.row = full.row;
+  member.name = safeDisplayText_(stripPrefix_(full.row[full.headers.Name], "N_"), 12);
+  member.tier = String(full.row[full.headers.Tier] || "Beginner");
+  member.light = false;
+  return member;
+}
+
+// JSON values larger than one cache entry (100KB), read and written with one service call each.
+function cachePutChunked_(key, value, seconds) {
+  try {
+    const serialized = JSON.stringify(value);
+    const size = PMEX_CONFIG.TIER_CACHE_CHUNK_CHARS;
+    const count = Math.ceil(serialized.length / size);
+    if (count < 1 || count > PMEX_CONFIG.CACHE_MAX_CHUNKS) return false;
+    const entries = {};
+    for (let i = 0; i < count; i++) entries[key + "#" + i] = serialized.substring(i * size, (i + 1) * size);
+    entries[key] = JSON.stringify({ chunks: count, length: serialized.length });
+    CacheService.getScriptCache().putAll(entries, seconds);
+    return true;
+  } catch (error) { return false; }
+}
+function cacheGetChunked_(key) {
+  try {
+    const keys = [key];
+    for (let i = 0; i < PMEX_CONFIG.CACHE_MAX_CHUNKS; i++) keys.push(key + "#" + i);
+    const values = CacheService.getScriptCache().getAll(keys) || {};
+    const meta = JSON.parse(values[key] || "null");
+    if (!meta || !(meta.chunks >= 1) || meta.chunks > PMEX_CONFIG.CACHE_MAX_CHUNKS) return null;
+    let json = "";
+    for (let i = 0; i < meta.chunks; i++) {
+      const part = values[key + "#" + i];
+      if (part == null) return null;
+      json += part;
+    }
+    if (json.length !== meta.length) return null;
+    return JSON.parse(json);
+  } catch (error) { return null; }
 }
 
 function requireAdmin_(payload, requiredScope) {
@@ -716,7 +825,21 @@ function handleLogin(payload) {
 }
 
 function handleGetGymData(payload) {
-  return createResponse(true, "조회 성공", buildGymData_(payload));
+  const data = buildGymData_(payload);
+  // Optional: the strategy check rides along so the app needs one round trip, not two.
+  if (payload.includeStrategy) {
+    try {
+      data.strategyBundle = buildStrategyData_(PMEX_REQUEST_CONTEXT.member,
+        { strategyVersion: payload.strategyVersion, force: !!payload.strategyForce }, { skipMembers: true });
+    } catch (error) { data.strategyBundleError = error && error.isPublicError ? error.code : "SERVER_ERROR"; }
+  }
+  return createResponse(true, "조회 성공", data);
+}
+
+// One gym's public member list, shared by every member of that gym until the gym data,
+// tier list or tier cutoffs change (all three are part of the key).
+function gymViewCacheKey_(gymCode, dataVersion, tierVersion, cutoffAt) {
+  return "PMEX_GYM_VIEW_" + gymCode + "_" + dataVersion + "_" + tierVersion + "_" + cutoffAt;
 }
 
 function buildGymData_(payload, knownGymInfo, skipTouch) {
@@ -725,17 +848,34 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
   const dataVersion = member.snapshotDataVersion || getGymDataVersion_(gymCode);
   const tierVersion = getTierVersion_();
   const tierList = String(payload.tierVersion || "") !== tierVersion ? getTierListCached_() : null;
+  // A marker-only context has no row: its last sheet-verified request already handled Last_Login.
+  const touch = function() { if (!skipTouch && member.row) touchMemberLastLogin_(member, false); };
   if (String(payload.dataVersion || "") === dataVersion && !payload.forceFull) {
-    if (!skipTouch) touchMemberLastLogin_(member, false);
+    touch();
     return { notModified: true, dataVersion: dataVersion, tierVersion: tierVersion, tierList: tierList };
   }
+  const cacheable = gymCode !== "GYM-0000";
+  if (cacheable && knownGymInfo === undefined && !payload.forceFull) {
+    const stored = readStoredSpecTierCutoffEntry_();
+    const view = stored ? cacheGetChunked_(gymViewCacheKey_(gymCode, dataVersion, tierVersion, stored.at)) : null;
+    const me = view && Array.isArray(view.gymMembers) ? view.gymMembers.filter(function(item) { return item && item.userId === member.userId; })[0] : null;
+    if (me) {
+      touch();
+      return {
+        appVersion: PMEX_APP_VERSION, gymName: view.gymName, notice: view.notice, currentUser: me, gymMembers: view.gymMembers,
+        dataVersion: dataVersion, tierVersion: tierVersion, tierList: tierList, specTierCutoffs: stored.cutoffs
+      };
+    }
+  }
+  ensureFullMember_(member);
   const gymInfo = knownGymInfo !== undefined ? knownGymInfo : (gymCode === "GYM-0000" ? null :
     findGymRow_(requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Gym_List"), gymCode));
   if (!gymInfo && gymCode !== "GYM-0000") throw new PublicError_("GYM_NOT_FOUND", "존재하지 않거나 삭제된 체육관입니다.", { gymNotFound: true });
   const members = [];
   let currentUser = null;
   const tierByCode = tierListByCode_(tierList || getTierListCached_());
-  const specTierCutoffs = getSpecTierCutoffs_(member.data, member.headers, tierByCode);
+  const cutoffEntry = getSpecTierCutoffEntry_(member.data, member.headers, tierByCode);
+  const specTierCutoffs = cutoffEntry.cutoffs;
   for (let i = 1; i < member.data.length; i++) {
     const row = member.data[i];
     const rowGym = normalizeGymCode_(row[member.headers.GYM_Code]);
@@ -748,11 +888,17 @@ function buildGymData_(payload, knownGymInfo, skipTouch) {
     if (isMe) currentUser = publicMember;
   }
   if (!currentUser) throw new PublicError_("AUTH_INVALID", "현재 회원 정보를 확인할 수 없습니다.");
-  if (!skipTouch) touchMemberLastLogin_(member, false);
+  touch();
+  const gymName = gymCode === "GYM-0000" ? "무소속 (개인 로스터)" : safeDisplayText_(stripPrefix_(gymInfo.row[1], "N_"), 12);
+  const notice = parseStoredNotice_(gymInfo ? gymInfo.row[5] : "");
+  if (cacheable) {
+    cachePutChunked_(gymViewCacheKey_(gymCode, dataVersion, tierVersion, cutoffEntry.at),
+      { gymName: gymName, notice: notice, gymMembers: members }, PMEX_CONFIG.GYM_VIEW_CACHE_SECONDS);
+  }
   return {
     appVersion: PMEX_APP_VERSION,
-    gymName: gymCode === "GYM-0000" ? "무소속 (개인 로스터)" : safeDisplayText_(stripPrefix_(gymInfo.row[1], "N_"), 12),
-    notice: parseStoredNotice_(gymInfo ? gymInfo.row[5] : ""),
+    gymName: gymName,
+    notice: notice,
     currentUser: currentUser,
     gymMembers: members,
     dataVersion: dataVersion,
@@ -1126,6 +1272,11 @@ function handleGetTierList(payload) {
   if (!payload.force && String(payload.tierVersion || "") === version) {
     return createResponse(true, "변경된 티어 데이터가 없습니다.", { notModified: true, tierVersion: version });
   }
+  // A manual refresh while votes wait for the next version: answer straight from the sheet.
+  const state = payload.force ? tierVersionState_() : null;
+  if (state && state.pending && !state.published) {
+    return createResponse(true, "티어리스트 조회 성공", { tierList: calculateTierListBase_(), tierVersion: version });
+  }
   return createResponse(true, "티어리스트 조회 성공", { tierList: getTierListCached_(), tierVersion: version });
 }
 
@@ -1186,7 +1337,7 @@ function handleSubmitVote(payload) {
     sheet.getRange(targetRow, layout.vote + 1).setValue(JSON.stringify(votes));
     SpreadsheetApp.flush();
     flushed = true;
-    version = invalidateTierCache_();
+    version = noteTierVote_();
   } finally { if (flushed) lock.releaseLock(); else releaseSheetWriteLock_(lock); }
   row[layout.vote] = JSON.stringify(votes);
   return createResponse(true, "투표가 적용되었습니다.", {
@@ -1214,8 +1365,11 @@ function getTierListCached_() {
   for (let offset = 0; offset < serialized.length; offset += PMEX_CONFIG.TIER_CACHE_CHUNK_CHARS) chunks.push(serialized.substring(offset, offset + PMEX_CONFIG.TIER_CACHE_CHUNK_CHARS));
   const entries = {};
   for (let i = 0; i < chunks.length; i++) entries["TIER_" + version + "_" + i] = chunks[i];
-  if (chunks.length) cache.putAll(entries, PMEX_CONFIG.TIER_CACHE_SECONDS);
-  cache.put("TIER_META_" + version, JSON.stringify({ chunks: chunks.length }), PMEX_CONFIG.TIER_CACHE_SECONDS);
+  // A cache hiccup must not fail the request: the list was already built from the sheet.
+  try {
+    if (chunks.length) cache.putAll(entries, PMEX_CONFIG.TIER_CACHE_SECONDS);
+    cache.put("TIER_META_" + version, JSON.stringify({ chunks: chunks.length }), PMEX_CONFIG.TIER_CACHE_SECONDS);
+  } catch (ignore) {}
   return result;
 }
 
@@ -1281,10 +1435,49 @@ function buildTierItem_(row, layout) {
   };
 }
 
-function getTierVersion_() { return scriptProps_().getProperty("TIER_DATA_VERSION") || "1"; }
+// Tier list version --------------------------------------------------------------
+// Every member re-downloads the whole tier list when this version changes, so votes do not
+// change it one by one. The first vote schedules ONE new version (TIER_NEXT_VERSION) that
+// takes effect at TIER_PUBLISH_AT; votes until then ride along without another write.
+// The voter still sees their own result at once (the vote response carries that character).
+// Structural changes (vote cleanup, owner refresh) switch the version immediately.
+function tierVersionState_() {
+  const props = scriptProps_();
+  const base = props.getProperty("TIER_DATA_VERSION") || "1";
+  const next = String(props.getProperty("TIER_NEXT_VERSION") || "");
+  const publishAt = Number(props.getProperty("TIER_PUBLISH_AT") || 0);
+  const pending = !!next && publishAt > 0 && next !== base;
+  return { base: base, next: next, publishAt: publishAt, pending: pending, published: pending && Date.now() >= publishAt };
+}
+function getTierVersion_() {
+  const context = PMEX_REQUEST_CONTEXT;
+  if (context && context.tierVersion) return context.tierVersion; // one answer per request
+  const state = tierVersionState_();
+  const version = state.published ? state.next : state.base;
+  if (context) context.tierVersion = version;
+  return version;
+}
+function newTierVersionId_() { return String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6); }
+// Call under the script lock, after the vote is flushed. Returns the version clients keep.
+function noteTierVote_() {
+  const props = scriptProps_();
+  const state = tierVersionState_();
+  const now = Date.now();
+  const current = state.published ? state.next : state.base;
+  if (!(state.pending && !state.published && state.publishAt - now > PMEX_CONFIG.TIER_PUBLISH_MARGIN_SECONDS * 1000)) {
+    const updates = { TIER_NEXT_VERSION: newTierVersionId_(), TIER_PUBLISH_AT: String(now + PMEX_CONFIG.TIER_PUBLISH_SECONDS * 1000) };
+    if (state.published) updates.TIER_DATA_VERSION = state.next; // keep the version clients already hold
+    props.setProperties(updates);
+  }
+  // The list cached under the current version predates this vote: rebuild it on next use.
+  try { CacheService.getScriptCache().remove("TIER_META_" + current); } catch (ignore) {}
+  if (PMEX_REQUEST_CONTEXT) PMEX_REQUEST_CONTEXT.tierVersion = current;
+  return current;
+}
 function invalidateTierCache_() {
-  const version = String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6);
-  scriptProps_().setProperty("TIER_DATA_VERSION", version);
+  const version = newTierVersionId_();
+  scriptProps_().setProperties({ TIER_DATA_VERSION: version, TIER_PUBLISH_AT: "0" });
+  if (PMEX_REQUEST_CONTEXT) PMEX_REQUEST_CONTEXT.tierVersion = version;
   return version;
 }
 function updateTierCache() { return invalidateTierCache_(); }
@@ -1379,36 +1572,46 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
 }
 
 function saveSpecTierCutoffs_(cutoffs) {
-  const json = JSON.stringify({ at: Date.now(), cutoffs: cutoffs });
+  const entry = { at: Date.now(), cutoffs: cutoffs };
+  const json = JSON.stringify(entry);
   try { scriptProps_().setProperty(PMEX_SPEC_CUTOFF_KEY, json); } catch (ignore) {}
   try { CacheService.getScriptCache().put(PMEX_SPEC_CUTOFF_KEY, json, PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+  return entry;
 }
 
-function readStoredSpecTierCutoffs_() {
-  const cache = CacheService.getScriptCache();
-  let raw = null;
-  try { raw = cache.get(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {}
-  let fromCache = !!raw;
-  if (!raw) { try { raw = scriptProps_().getProperty(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {} }
+function parseSpecTierCutoffEntry_(raw) {
   if (!raw) return null;
   try {
     const stored = JSON.parse(raw);
     if (!stored || !stored.cutoffs || !(Date.now() - Number(stored.at || 0) < PMEX_SPEC_CUTOFF_MAX_AGE_MS)) return null;
-    if (!fromCache) { try { cache.put(PMEX_SPEC_CUTOFF_KEY, raw, PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {} }
-    return stored.cutoffs;
+    return { at: Number(stored.at), cutoffs: stored.cutoffs };
   } catch (ignore) { return null; }
 }
 
-function getSpecTierCutoffs_(memberData, headers, byCode) {
-  const stored = readStoredSpecTierCutoffs_();
+// { at, cutoffs } or null. Inside a request the Script Properties snapshot is already loaded,
+// so it is checked first (no extra service call); the cache copy serves editor/trigger runs.
+function readStoredSpecTierCutoffEntry_() {
+  let fromProps = null;
+  try { fromProps = parseSpecTierCutoffEntry_(scriptProps_().getProperty(PMEX_SPEC_CUTOFF_KEY)); } catch (ignore) {}
+  if (fromProps) return fromProps;
+  try { return parseSpecTierCutoffEntry_(CacheService.getScriptCache().get(PMEX_SPEC_CUTOFF_KEY)); } catch (ignore) { return null; }
+}
+function readStoredSpecTierCutoffs_() {
+  const entry = readStoredSpecTierCutoffEntry_();
+  return entry ? entry.cutoffs : null;
+}
+
+function getSpecTierCutoffEntry_(memberData, headers, byCode) {
+  const stored = readStoredSpecTierCutoffEntry_();
   if (stored) return stored;
   if (!memberData) {
     memberData = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Member_DB").getDataRange().getValues();
     headers = headerMap_(memberData[0]);
   }
-  const cutoffs = computeSpecTierCutoffs_(memberData, headers, byCode || tierListByCode_(getTierListCached_()));
-  saveSpecTierCutoffs_(cutoffs);
-  return cutoffs;
+  return saveSpecTierCutoffs_(computeSpecTierCutoffs_(memberData, headers, byCode || tierListByCode_(getTierListCached_())));
+}
+function getSpecTierCutoffs_(memberData, headers, byCode) {
+  return getSpecTierCutoffEntry_(memberData, headers, byCode).cutoffs;
 }
 
 function tierFromSpecScore_(score, cutoffs) {
@@ -1517,24 +1720,32 @@ function readGymStrategySnapshot_(sheet, gymCode, options) {
 function handleGetStrategyData(payload) {
   const member = PMEX_REQUEST_CONTEXT.member;
   if (member.gymCode === "GYM-0000") {
-    return createResponse(true, "무소속 계정에는 전략 데이터가 없습니다.", { strategy: {}, members: [], strategyVersion: "0" });
+    return createResponse(true, "무소속 계정에는 전략 데이터가 없습니다.", buildStrategyData_(member, payload, {}));
   }
+  return createResponse(true, "전략 데이터 조회 성공", buildStrategyData_(member, payload, {}));
+}
+
+// request: { strategyVersion, dataVersion, force }. options.skipMembers: the caller already
+// returns the full member list (getGymData bundle).
+function buildStrategyData_(member, request, options) {
+  if (member.gymCode === "GYM-0000") return { strategy: {}, members: [], strategyVersion: "0" };
   const sheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Strategy_DB");
-  const snapshot = readGymStrategySnapshot_(sheet, member.gymCode, { knownVersion: payload.strategyVersion, force: !!payload.force });
+  const snapshot = readGymStrategySnapshot_(sheet, member.gymCode, { knownVersion: request.strategyVersion, force: !!request.force });
   const row = snapshot.row;
   const strategyVersion = row ? String(row[1] || "0") : "0";
   const dataVersion = member.snapshotDataVersion || getGymDataVersion_(member.gymCode);
   const response = { strategyVersion: strategyVersion, dataVersion: dataVersion };
-  if (!payload.force && String(payload.strategyVersion || "") === strategyVersion) response.notModified = true;
+  if (!request.force && String(request.strategyVersion || "") === strategyVersion) response.notModified = true;
   else response.strategy = strategyRowToMap_(row);
-  if (String(payload.dataVersion || "") !== dataVersion) {
+  if (!(options && options.skipMembers) && String(request.dataVersion || "") !== dataVersion) {
+    ensureFullMember_(member);
     response.members = [];
     response.membersComplete = true;
     for (let i = 1; i < member.data.length; i++) {
       if (normalizeGymCode_(member.data[i][member.headers.GYM_Code]) === member.gymCode) response.members.push(memberRowToStrategyPublic_(member.data[i], member.headers));
     }
   }
-  return createResponse(true, "전략 데이터 조회 성공", response);
+  return response;
 }
 
 function handleBatchStrategyUpdate(payload) {
@@ -1895,6 +2106,11 @@ function finishAtomic_(pending) {
       if (!/^(AUTH_VERSION_(USER|GYM_ADMIN)_|GYM_DATA_VERSION_|TIER_DATA_VERSION$)/.test(key) || typeof pending.effects[key] !== "string") throw pendingCorrupt_();
       updates[key] = pending.effects[key];
     });
+    // A structural tier change replaces any vote-scheduled version.
+    if (updates.TIER_DATA_VERSION) {
+      updates.TIER_PUBLISH_AT = "0";
+      if (PMEX_REQUEST_CONTEXT) PMEX_REQUEST_CONTEXT.tierVersion = null;
+    }
   } else updates["GYM_DATA_VERSION_" + pending.gym] = String(Date.now()) + "_" + Utilities.getUuid().substring(0, 6);
   // Never erase another gym's unresolved request.
   const remaining = pendingAtomics_().filter(function(p) { return p.id !== pending.id; });
@@ -2846,6 +3062,7 @@ function refreshMemberContextUnderLock_(member) {
     member.row = data[i];
     member.name = safeDisplayText_(stripPrefix_(data[i][headers.Name], "N_"), 12);
     member.tier = String(data[i][headers.Tier] || "Beginner");
+    member.light = false;
     return member;
   }
   throw new PublicError_("AUTH_INVALID", "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요.");

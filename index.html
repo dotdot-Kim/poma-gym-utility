@@ -1157,6 +1157,8 @@
             transition: all 0.15s; 
         }
         #floating-save-bar button:active { transform: scale(0.95); background: #059669; }
+        #floating-save-bar.saving { background: #1e3a5f; border-color: #1d4ed8; box-shadow: 0 4px 14px rgba(30, 58, 95, 0.35); }
+        #floating-save-bar button:disabled { background: #64748b; cursor: default; transform: none; }
         @keyframes slideDown { from { transform: translateY(-10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
         /* ==========================================
@@ -1475,8 +1477,8 @@
         </div>
 
         <div id="floating-save-bar">
-            <span>변경사항이 아직 저장되지 않았습니다.</span>
-            <button onclick="app.commitStrategyChanges()">일괄 저장</button>
+            <span id="floating-save-text">변경사항이 아직 저장되지 않았습니다.</span>
+            <button id="floating-save-btn" onclick="app.commitStrategyChanges()">일괄 저장</button>
         </div>
 
         <div id="strategy-accordion-list">
@@ -2211,6 +2213,9 @@ const app = {
     viewingRound: null,
     strategyVersion: null,
     strategySavePromise: null,
+    strategySaveQueued: false,   // 저장 도중 또 저장을 눌렀을 때: 앞선 저장이 끝나면 이어서 보냄
+    strategyFollowUpScheduled: false,
+    strategyAutoResumeDone: false,
     pendingStrategyBatch: null,
     strategyRecoveryBlocked: false,
     strategyOperationOutcome: null,
@@ -2543,8 +2548,19 @@ const app = {
         return charDB;
     },
 
+    // 캐릭터 아이콘 주소: 가벼운 WebP(icons/webp)를 먼저 쓰고, 없으면 PNG, 그것도 없으면 기본 아이콘.
+    charIconSrc(code) {
+        const safeCode = /^C\d{3}$/.test(String(code || '').toUpperCase()) ? String(code).toUpperCase() : 'C000';
+        return safeCode === 'C000' ? CHAR_FALLBACK_ICON : `./icons/webp/${safeCode}.webp`;
+    },
     applyCharacterIconFallback(img) {
         if (!img || img.dataset.fallbackApplied === '1') return;
+        const webp = /icons\/webp\/(C\d{3})\.webp(?:$|[?#])/.exec(img.getAttribute('src') || '');
+        if (webp && img.dataset.pngTried !== '1') {
+            img.dataset.pngTried = '1';
+            img.src = `./icons/${webp[1]}.png`;
+            return;
+        }
         img.dataset.fallbackApplied = '1';
         img.onerror = null;
         img.src = CHAR_FALLBACK_ICON;
@@ -3012,6 +3028,8 @@ const app = {
         this.bindOwnerRecoveryTriggers();
         window.addEventListener('offline', () => { this.setSyncStatus('offline', '오프라인 데이터 표시'); this.renderSyncInfo(); });
         document.addEventListener('visibilitychange', () => { if (document.hidden) this.lastHiddenAt = Date.now(); });
+        // 아이콘을 기기에 보관해 두는 서비스 워커(sw.js). 지원하지 않는 기기에서는 그냥 넘어갑니다.
+        try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (error) {}
         window.addEventListener('online', () => { this.setSyncStatus('pending', '연결 복구 · 최신 데이터 확인 필요'); this.renderSyncInfo(); });
         try { this.favorites = JSON.parse(pmexStorage.getItem('pmex_favorites') || '{}'); }
         catch (error) { this.favorites = {}; }
@@ -3380,7 +3398,7 @@ const app = {
         
         const charImg = document.createElement('img');
         const safeCode = /^C\d{3}$/.test(String(charCode || '').toUpperCase()) ? String(charCode).toUpperCase() : 'C000';
-        charImg.src = safeCode === 'C000' ? CHAR_FALLBACK_ICON : `./icons/${safeCode}.png`;
+        charImg.src = this.charIconSrc(safeCode);
         charImg.className = 'char-icon';
         charImg.loading = 'lazy';
         charImg.decoding = 'async';
@@ -3502,7 +3520,9 @@ const app = {
         };
         const res = await this.api('submitVote', payload);
         if (!res) return;
-        if (res.tierVersion !== undefined) this.tierVersion = null;
+        // 서버가 알려 준 버전이 지금 가진 티어표와 같으면 그대로 둡니다(내 표만 바뀐 것).
+        // 다르면 그 사이 다른 변경이 있었다는 뜻이라 다음 조회 때 전체를 다시 받습니다.
+        if (res.tierVersion !== undefined && String(res.tierVersion) !== String(this.tierVersion || '')) this.tierVersion = null;
         if (res.char) {
             if (!Array.isArray(this.tierListData)) this.tierListData = [];
             const index = this.tierListData.findIndex(item => item.charCode === res.char.charCode);
@@ -3876,8 +3896,12 @@ const app = {
         }
 
         // 3. 화면이 떠있는 상태에서 백그라운드로 서버 최신화 통신 (캐시가 있으면 스피너 숨김)
+        // 배틀 기간에는 전략 최신 여부 확인을 같은 요청에 실어 보냅니다(왕복 한 번).
+        const wantStrategy = !bootstrap && this.shouldBundleStrategy();
+        const requestStrategyEpoch = this.strategyEpoch;
         const res = bootstrap || await this.api('getGymData', {
-            dataVersion: this.dataVersion || '', tierVersion: this.tierVersion || ''
+            dataVersion: this.dataVersion || '', tierVersion: this.tierVersion || '',
+            ...(wantStrategy ? { includeStrategy: true, strategyVersion: this.strategyData ? (this.strategyVersion || '') : '' } : {})
         }, !cachedGymData);
 
         // 통신 실패 시 처리
@@ -3904,10 +3928,14 @@ const app = {
                 this.gymData.charDB = this.buildCharDBFromTierList(res.tierList);
             }
         }
+        const strategyBundle = res.strategyBundle;
+        delete res.strategyBundle;
+        delete res.strategyBundleError;
         if (res.notModified) {
             this.writeGymCache();
             this.renderHomeUI();
             this.setSyncStatus('synced', '동기화 완료');
+            this.finishHomeStrategySync(strategyBundle, requestStrategyEpoch, wantStrategy);
             return;
         }
 
@@ -3975,7 +4003,28 @@ const app = {
                 window.scrollTo(0, currentScrollY);
             }, 10);
             this.setSyncStatus('synced', '동기화 완료');
+            this.finishHomeStrategySync(strategyBundle, requestStrategyEpoch, wantStrategy);
         }
+    },
+
+    // 홈 조회에 전략 확인을 함께 실을지: 무소속·저장 중·배틀 비활성(탭이 숨겨진 상태)에는 싣지 않습니다.
+    shouldBundleStrategy() {
+        if (!this.session || String(this.session.gymCode || '').toUpperCase() === 'GYM-0000') return false;
+        if (this.strategySavePromise || this.isStrategyLoading) return false;
+        if (this.battleConfig) return !!this.battleConfig.isActive;
+        return pmexStorage.getItem('pmex_battle_inactive') !== '1';
+    },
+
+    finishHomeStrategySync(bundle, requestEpoch, requested) {
+        const idle = requestEpoch === this.strategyEpoch && !this.strategySavePromise && !this.isStrategyLoading;
+        if (bundle && typeof bundle === 'object' && !bundle.notModified && idle) {
+            try { this.applyStrategyResponse(bundle); } catch (error) { console.warn('전략 묶음 반영 실패:', error); }
+        } else if (!requested && idle && !this.homeStrategyCatchUpDone && this.shouldBundleStrategy()) {
+            // 시즌이 막 시작됐는데 이 기기는 아직 비활성으로 알고 있던 경우: 한 번만 따로 확인합니다.
+            this.homeStrategyCatchUpDone = true;
+            this.loadStrategyData();
+        }
+        this.resumePendingStrategySave();
     },
 
     // 내 로스터 수정 화면 진입 및 초기화
@@ -5240,6 +5289,7 @@ const app = {
         this.serverBattleRulesVersion = rules.version;
         this.serverClockOffset = rules.serverNow - Date.now();
         this.battleConfig = config;
+        pmexStorage.setItem('pmex_battle_inactive', config.isActive ? '0' : '1');
         document.body.classList.toggle('battle-inactive', !config.isActive);
         if (changed) this.updateHomeBattleWidget();
     },
@@ -5296,6 +5346,7 @@ const app = {
         }
 
         // [추가된 로직] 배틀 상태에 따라 Body에 클래스 탈부착 (CSS와 연동)
+        if (this.battleConfig) pmexStorage.setItem('pmex_battle_inactive', this.battleConfig.isActive ? '0' : '1');
         if (this.battleConfig && this.battleConfig.isActive) {
             document.body.classList.remove('battle-inactive'); // 활성화: 클래스 제거 (탭 보임)
         } else {
@@ -5426,8 +5477,21 @@ const app = {
             type.hasOrderDone = !!((debuff.status || []).length || Object.keys(debuff.rebuff || {}).length || Object.keys(debuff.stats || {}).length || (debuff.breaks || []).length);
             type.hasOrderReq = !!type.debuffReqData && !type.hasOrderDone;
         }
+        this.updateStrategySaveBar();
+    },
+
+    // 저장 막대: 보내는 중에는 "저장 중", 아직 안 보낸 변경이 있으면 "일괄 저장"을 보여 줍니다.
+    updateStrategySaveBar() {
         const bar = document.getElementById('floating-save-bar');
-        if (bar) bar.style.display = (this.actionQueue || []).length ? 'flex' : 'none';
+        if (!bar) return;
+        const count = (this.actionQueue || []).length;
+        const saving = !!this.strategySavePromise;
+        bar.style.display = count ? 'flex' : 'none';
+        bar.classList.toggle('saving', saving);
+        const text = document.getElementById('floating-save-text');
+        const button = document.getElementById('floating-save-btn');
+        if (text) text.textContent = saving ? '화면에는 바로 반영했고, 서버에 저장하는 중입니다.' : '변경사항이 아직 저장되지 않았습니다.';
+        if (button) { button.disabled = saving; button.textContent = saving ? '저장 중…' : '일괄 저장'; }
     },
 
     pendingStrategyKey() {
@@ -5487,8 +5551,10 @@ const app = {
             if (!this.actionQueue.some(pending => JSON.stringify(pending) === JSON.stringify(action))) this.actionQueue.push(action);
         }
         if (this.strategySavePromise) {
+            // 앞선 저장이 끝나는 대로 이어서 보냅니다. 화면에는 지금 바로 보여 줍니다.
+            this.strategySaveQueued = true;
             this.replayPendingStrategyActions();
-            this.showToast('저장 중 추가한 변경은 대기 목록에 남았습니다. 완료 후 저장해 주세요.');
+            this.renderTypeAccordions();
             return null;
         }
         if (Date.now() < this.strategyRetryNotBefore) {
@@ -5515,9 +5581,10 @@ const app = {
         const sentActions = batch.queueRefs;
         this.strategyEpoch += 1;
         const task = (async () => {
+            // 화면을 막지 않고 뒤에서 저장합니다. 결과가 오면 서버 값으로 다시 맞춥니다.
             const res = await this.api('batchStrategyUpdate', {
                 operationId: batch.operationId, round: batch.round, actions: batch.actions, baseStrategyVersion: batch.baseStrategyVersion, battleRulesVersion: batch.battleRulesVersion
-            });
+            }, false);
             if (sessionKey !== this.gymCacheKey()) return null;
             this.strategyEpoch += 1;
             if (res) {
@@ -5538,8 +5605,56 @@ const app = {
             return res;
         })();
         this.strategySavePromise = task;
-        try { return await task; }
-        finally { this.strategySavePromise = null; }
+        // 보낸 내용을 기다리지 않고 화면에 먼저 반영합니다.
+        this.replayPendingStrategyActions();
+        this.renderTypeAccordions();
+        let saved = null;
+        try { saved = await task; return saved; }
+        finally {
+            this.strategySavePromise = null;
+            const followUp = this.strategySaveQueued;
+            this.strategySaveQueued = false;
+            this.updateStrategySaveBar();
+            // 저장 도중 들어온 저장 요청은 앞선 저장이 성공했을 때만 이어서 보냅니다.
+            this.strategyFollowUpScheduled = !!(followUp && saved && this.actionQueue.length && sessionKey === this.gymCacheKey());
+            if (this.strategyFollowUpScheduled) {
+                setTimeout(() => { this.strategyFollowUpScheduled = false; this.saveStrategyInBackground(); }, 0);
+            }
+        }
+    },
+
+    // 결과를 기다리는 화면 없이 저장하고, 끝나면 결과만 알립니다.
+    async saveStrategyInBackground(payload) {
+        const res = await this.saveStrategyBatch(payload);
+        this.reportStrategySaveResult(res);
+        return res;
+    },
+
+    reportStrategySaveResult(res, messages = {}) {
+        if (!res) return;
+        const conflicts = res.conflictMessages || [];
+        if (conflicts.length) {
+            alert((messages.conflict || '일부 변경사항은 최신 서버 상태와 충돌하여 반영되지 않았습니다:') + '\n\n' + conflicts.join('\n'));
+        } else if (this.showToast) {
+            this.showToast(!this.actionQueue.length ? (messages.done || '모든 변경사항이 저장되었습니다.')
+                : (this.strategyFollowUpScheduled ? '보낸 변경은 저장됐습니다. 추가 변경을 이어서 저장합니다.' : '보낸 변경은 저장됐습니다. 추가 변경은 저장 대기 중입니다.'));
+        }
+        if (res.roundCleared) {
+            if (this.showToast) this.showToast(`라운드 클리어! ${this.roundLabel(res.newRound)}로 이동했습니다.`);
+            const roundSelect = document.getElementById('round-selector');
+            if (roundSelect) roundSelect.value = res.newRound;
+        }
+    },
+
+    // 앱을 닫는 바람에 결과를 못 받은 저장은, 다시 열었을 때 같은 요청 번호로 한 번 자동 확인합니다.
+    // (서버가 요청 번호로 중복 반영을 막으므로 다시 보내도 두 번 저장되지 않습니다.)
+    resumePendingStrategySave() {
+        if (this.strategyAutoResumeDone || !this.pendingStrategyBatch || this.strategySavePromise || this.strategyRecoveryBlocked) return;
+        if (navigator.onLine === false || Date.now() < this.strategyRetryNotBefore || Date.now() < this.serverWriteRetryNotBefore) return;
+        this.strategyAutoResumeDone = true;
+        this.saveStrategyInBackground().then(res => {
+            if (res && this.showToast) this.showToast('이전에 보낸 전략 저장 결과를 확인했습니다.');
+        });
     },
 
     applyStrategyResponse(res, options = {}) {
@@ -5626,7 +5741,10 @@ const app = {
 
     // 전략 데이터는 버전이 달라질 때만 내려받습니다.
     async loadStrategyData(isManual = false) {
-        if (this.isStrategyLoading || this.strategySavePromise) return;
+        if (this.isStrategyLoading || this.strategySavePromise) {
+            if (isManual && this.strategySavePromise && this.showToast) this.showToast('저장 중입니다. 저장이 끝난 뒤 다시 눌러 주세요.');
+            return;
+        }
         if (isManual && this.pendingStrategyBatch) {
             this.showToast('미확인 저장이 있습니다. 저장 버튼으로 결과를 먼저 확인해 주세요.');
             return;
@@ -6032,7 +6150,7 @@ const app = {
                 
                 listContainer.innerHTML += `
                     <div style="display:flex; align-items:center; background:white; border:1px solid #cbd5e1; border-radius:6px; padding:6px 10px; width:100%; margin-bottom:4px;">
-                        <img src="./icons/${c.code}.png" style="width:40px; height:40px; border-radius:6px; margin-right:10px; object-fit:cover;" onerror="app.applyCharacterIconFallback(this)">
+                        <img src="${app.charIconSrc(c.code)}" loading="lazy" decoding="async" style="width:40px; height:40px; border-radius:6px; margin-right:10px; object-fit:cover;" onerror="app.applyCharacterIconFallback(this)">
                         <div style="flex:1;">
                             <div style="font-size:0.85rem; font-weight:bold; color:#1e293b;">${info.name || c.code} ${jokerTag}</div>
                             <div style="font-size:0.75rem; color:#64748b;">보유 레벨: Lv.${c.level}</div>
@@ -6125,14 +6243,9 @@ const app = {
             userId: this.adminTargetData.targetUserId,
             round: this.viewingRound || (this.battleConfig && this.battleConfig.currentRound) || 1
         };
+        this.closeModal('modal-admin-strategy');
         const res = await this.saveStrategyBatch({ actions: [cancelAction] });
-        if(res) {
-            if (res.conflictMessages && res.conflictMessages.length) {
-                alert('일부 변경사항이 최신 서버 상태와 충돌했습니다.\n\n' + res.conflictMessages.join('\n'));
-            }
-            if (this.showToast) this.showToast("포지션이 성공적으로 정리되었습니다.");
-            this.closeModal('modal-admin-strategy');
-        }
+        this.reportStrategySaveResult(res, { conflict: '일부 변경사항이 최신 서버 상태와 충돌했습니다.', done: '포지션이 성공적으로 정리되었습니다.' });
     },
 
     activateAdminMode() {
@@ -6392,7 +6505,7 @@ const app = {
                         const lvlBadge = c.level >= 1 && c.level <= 5 ? `<img src="./icons/badges/lvl${c.level}.png" class="pos-char-lvl">` : '';
                         charIconsHtml += `
                             <div class="pos-char-wrapper">
-                                <img src="./icons/${c.code}.png" class="pos-char-img" onerror="app.applyCharacterIconFallback(this)">
+                                <img src="${app.charIconSrc(c.code)}" class="pos-char-img" loading="lazy" decoding="async" onerror="app.applyCharacterIconFallback(this)">
                                 ${lvlBadge}
                             </div>`;
                     });
@@ -6493,13 +6606,7 @@ const app = {
     async commitStrategyChanges() {
         if(!this.actionQueue || this.actionQueue.length === 0) return;
         const res = await this.saveStrategyBatch();
-        if(res) {
-            if (res.conflictMessages && res.conflictMessages.length > 0) {
-                alert("일부 변경사항은 다른 유저가 먼저 수정하여 반영되지 않았습니다:\n\n" + res.conflictMessages.join("\n"));
-            } else {
-                if (this.showToast) this.showToast(this.actionQueue.length ? '전송한 변경은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '모든 변경사항이 저장되었습니다.');
-            }
-        }
+        this.reportStrategySaveResult(res, { conflict: '일부 변경사항은 다른 유저가 먼저 수정하여 반영되지 않았습니다:' });
     },
 
     // 지원 버튼 클릭 시 티켓 모달 호출 (최대 5명 제한)
@@ -7333,24 +7440,7 @@ const app = {
     // 큐에 쌓인 변경과 기록을 한 요청에 저장하고 응답을 즉시 화면에 반영합니다.
     async syncOrderToServer(payload) {
         const res = await this.saveStrategyBatch(payload);
-        
-        if (res) {
-            const conflictMsgs = res.conflictMessages || [];
-            const isCleared = !!res.roundCleared;
-            const newR = res.newRound;
-
-            if (conflictMsgs && conflictMsgs.length > 0) {
-                alert("데이터 변경 중 충돌이 발생했습니다:\n\n" + conflictMsgs.join("\n"));
-            } else {
-                if (this.showToast) this.showToast(this.actionQueue.length ? '전송한 기록은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '데이터가 성공적으로 저장되었습니다.');
-            }
-            
-            if (isCleared) {
-                if (this.showToast) this.showToast(`라운드 클리어! ${this.roundLabel(newR)}로 이동했습니다.`);
-                const roundSelect = document.getElementById('round-selector');
-                if (roundSelect) roundSelect.value = newR;
-            }
-        }
+        this.reportStrategySaveResult(res, { conflict: '데이터 변경 중 충돌이 발생했습니다:', done: '데이터가 성공적으로 저장되었습니다.' });
     },
 
     // 멤버/본인 티켓 수동 수정 및 실시간 화면 동기화
