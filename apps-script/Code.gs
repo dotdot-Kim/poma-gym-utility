@@ -1721,9 +1721,23 @@ function buildTierItem_(row, layout) {
     avgReqLevel: workingLevels.length ? Math.round(levelSum / workingLevels.length) : 1,
     exUnlockable: row[3] == 1 || String(row[3]) === "1",
     tag: cleanKey_(row[4], 10),
-    // Optional Char_DB column "EX_Zone": 1 when the sync pair has an EX zone.
-    exZone: layout.exZone >= 0 && (row[layout.exZone] == 1 || String(row[layout.exZone]) === "1")
+    // Optional Char_DB column "EX_Zone": 1 when the sync pair has an EX zone of its own type,
+    // or a type name (Type_Fire / Fire / 불꽃) when the EX zone type differs from the pair's type.
+    exZone: layout.exZone >= 0 && exZoneCellType_(row[layout.exZone], type) !== "",
+    exZoneType: layout.exZone >= 0 ? exZoneCellType_(row[layout.exZone], type) : ""
   };
+}
+
+// EX_Zone cell -> EX zone type key ("" when the pair has no EX zone).
+function exZoneCellType_(cell, ownType) {
+  const value = String(cell == null ? "" : cell).trim();
+  if (!value || value === "0") return "";
+  if (value === "1") return String(ownType || "");
+  const kr = { "노말": "Normal", "불꽃": "Fire", "물": "Water", "풀": "Grass", "전기": "Electric", "얼음": "Ice", "격투": "Fighting", "독": "Poison", "땅": "Ground", "비행": "Flying", "에스퍼": "Psychic", "벌레": "Bug", "바위": "Rock", "고스트": "Ghost", "드래곤": "Dragon", "악": "Dark", "강철": "Steel", "페어리": "Fairy" };
+  const bare = value.replace(/^Type_/i, "").replace(/\s*타입$/, "");
+  const name = kr[bare] || (bare.charAt(0).toUpperCase() + bare.slice(1).toLowerCase());
+  const known = Object.keys(kr).map(function(key) { return kr[key]; });
+  return known.indexOf(name) >= 0 ? "Type_" + name : "";
 }
 
 // Tier list version --------------------------------------------------------------
