@@ -1,5 +1,5 @@
 /**
- * PMEX GYM APP backend v3.0.8
+ * PMEX GYM APP backend v3.0.6
  *
  * Script Properties:
  * TOKEN_SIGNING_KEY is generated automatically.
@@ -13,7 +13,7 @@
  * run setupStrategyOperationLog() in the editor once before deployment.
  */
 
-const PMEX_APP_VERSION = "3.0.8";
+const PMEX_APP_VERSION = "3.0.6";
 const PMEX_OPERATION_HEADERS = ["Operation_ID", "Actor_ID", "Gym_Code", "Payload_Hash", "Committed_At", "Result_JSON"];
 const PMEX_PENDING_ATOMIC_KEY = "PMEX_ATOMIC_PENDING";
 const PMEX_BACKUP_ROOT_FOLDER = "PMEX_GYM_APP_DATA";
