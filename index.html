@@ -1460,7 +1460,7 @@
             </div>
 
             <div style="display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0;">
-                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="보스 패시브·라운드 룰·HP">시즌 정보</button>
+                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="공통 룰·관장 패시브·라운드 특수 룰·HP">시즌 규칙</button>
                 <button id="btn-refresh-strategy" class="btn-refresh-strategy" style="padding: 6px; height: 30px; width: 30px; display: flex; align-items: center; margin-top: 6px; justify-content: center;" onclick="app.loadStrategyData(true)" title="전략 데이터 새로고침">
                     <img id="refresh-icon" src="./icons/badges/refresh.png" style="width: 30px; height: 30px; display: block; object-fit: contain;" alt="새로고침">
                 </button>
@@ -2099,7 +2099,7 @@
 <div id="modal-season-info" class="modal-overlay" onclick="app.closeModal('modal-season-info')">
     <div class="modal-content" style="max-width: 440px; width: 92%; max-height: 85vh; overflow-y: auto; padding: 18px; background: #1e293b; color: white; text-align: left;" onclick="event.stopPropagation()">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 2px solid #334155; padding-bottom: 10px;">
-            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">시즌 정보</h3>
+            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">시즌 규칙</h3>
             <button type="button" style="background:#ef4444; color:white; width: 26px; height: 26px; border:none; border-radius:4px; font-weight:bold; cursor:pointer; padding:0; margin:0;" onclick="app.closeModal('modal-season-info')">✕</button>
         </div>
         <div id="season-info-body" style="display: flex; flex-direction: column; gap: 10px; font-size: 0.85rem;"></div>
@@ -2891,6 +2891,7 @@ const app = {
         pmexStorage.removeItem('pmex_tierList_version');
         this.bindNoticeEditorInput();
         const configPromise = this.loadBattleConfig();
+        this.loadSeasonInfo().then(() => { try { if (this.gymData) this.renderTypeAccordions(); } catch (ignore) {} }).catch(() => {});
         const hasSavedRefresh = !!pmexStorage.getItem('pmex_refresh_token');
         let loginBootstrap = null;
 
@@ -6071,7 +6072,7 @@ const app = {
         });
         for(let i = 1; i <= maxSubDps + 1; i++) posOrder.push({ key: `SubDPS_${i}`, label: ` 서브 딜러 ${i}`, isRequired: false, headerClass: "pos-header-SubDPS" });
 
-        let html = '';
+        let html = this.renderBossPassiveHtml(typeKey, roundNum);
 
         posOrder.forEach(pos => {
             const users = positions[pos.key] || [];
@@ -7328,34 +7329,64 @@ const app = {
         await this.syncOrderToServer(payload);
     },
 
-    // 시즌 정보: season_info.json (보스 패시브·라운드 룰·HP). 서버를 거치지 않는 정적 파일입니다.
+    // 시즌 규칙: season_info.json (공통 룰·관장 패시브·라운드 특수 룰·HP). 서버를 거치지 않는 정적 파일입니다.
     seasonInfoCache: null,
+    seasonInfoPromise: null,
+    loadSeasonInfo() {
+        if (this.seasonInfoCache) return Promise.resolve(this.seasonInfoCache);
+        if (!this.seasonInfoPromise) {
+            this.seasonInfoPromise = fetch(`./season_info.json?v=${encodeURIComponent(APP_VERSION)}&t=${Math.floor(Date.now() / 600000)}`)
+                .then(response => { if (!response.ok) throw new Error('season_info.json 로드 실패'); return response.json(); })
+                .then(data => { this.seasonInfoCache = data && typeof data === 'object' && !Array.isArray(data) ? data : {}; return this.seasonInfoCache; })
+                .catch(error => { this.seasonInfoPromise = null; throw error; });
+        }
+        return this.seasonInfoPromise;
+    },
     async openSeasonInfoModal() {
         const body = document.getElementById('season-info-body');
         if (!body) return;
         body.innerHTML = '<div style="text-align:center; padding: 20px; color:#94a3b8;">불러오는 중...</div>';
         this.openModal('modal-season-info');
         try {
-            if (!this.seasonInfoCache) {
-                const response = await fetch(`./season_info.json?v=${encodeURIComponent(APP_VERSION)}&t=${Math.floor(Date.now() / 600000)}`);
-                if (!response.ok) throw new Error('season_info.json 로드 실패');
-                this.seasonInfoCache = await response.json();
-            }
-            this.renderSeasonInfo(body, this.seasonInfoCache);
+            this.renderSeasonInfo(body, await this.loadSeasonInfo());
         } catch (error) {
-            console.error('시즌 정보 로드 오류:', error);
-            body.innerHTML = '<div style="text-align:center; padding: 20px; color:#ef4444;">시즌 정보를 불러오지 못했습니다.</div>';
+            console.error('시즌 규칙 로드 오류:', error);
+            body.innerHTML = '<div style="text-align:center; padding: 20px; color:#ef4444;">시즌 규칙을 불러오지 못했습니다.</div>';
         }
+    },
+
+    seasonText(value, max = 300) {
+        return String(value == null ? '' : value).replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').slice(0, max).trim();
+    },
+
+    // 엑스트라 N라운드의 관장별 특수 룰 (3종이 순서대로 반복)
+    seasonSpecialRule(boss, extraRound) {
+        const rules = boss && Array.isArray(boss.specialRules) ? boss.specialRules : [];
+        if (!(extraRound >= 1) || !rules.length) return '';
+        return this.seasonText(rules[(extraRound - 1) % rules.length], 120);
+    },
+
+    seasonBossRows(info) {
+        const bosses = (Array.isArray(info.bosses) ? info.bosses.slice(0, 50) : []).filter(boss => boss && typeof boss === 'object');
+        const bossByType = {};
+        bosses.forEach(boss => { if (boss.type) bossByType[boss.type] = boss; });
+        const config = this.battleConfig || {};
+        const order = Array.isArray(config.types) && config.types.length ? config.types : bosses.map(boss => boss.type).filter(Boolean);
+        return order.map((typeKey, idx) => ({ typeKey, idx, boss: bossByType[typeKey] })).filter(item => item.boss);
+    },
+
+    seasonBossTitle(typeKey, boss) {
+        const typeNameMap = { Normal:"노말", Fire:"불꽃", Water:"물", Grass:"풀", Electric:"전기", Ice:"얼음", Fighting:"격투", Poison:"독", Ground:"땅", Flying:"비행", Psychic:"에스퍼", Bug:"벌레", Rock:"바위", Ghost:"고스트", Dragon:"드래곤", Dark:"악", Steel:"강철", Fairy:"페어리" };
+        const cleanType = String(typeKey).replace('Type_', '');
+        return [typeNameMap[cleanType] ? `${typeNameMap[cleanType]} 약점` : cleanType, this.seasonText(boss.leader, 30)].filter(Boolean).join(' · ');
     },
 
     renderSeasonInfo(body, raw) {
         const info = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-        const text = (value, max = 300) => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').slice(0, max).trim();
+        const text = (value, max) => this.seasonText(value, max);
         const list = value => Array.isArray(value) ? value.slice(0, 50) : [];
         const el = (tag, css, content) => { const node = document.createElement(tag); if (css) node.style.cssText = css; if (content !== undefined) node.textContent = content; return node; };
-        const typeNameMap = { Normal:"노말", Fire:"불꽃", Water:"물", Grass:"풀", Electric:"전기", Ice:"얼음", Fighting:"격투", Poison:"독", Ground:"땅", Flying:"비행", Psychic:"에스퍼", Bug:"벌레", Rock:"바위", Ghost:"고스트", Dragon:"드래곤", Dark:"악", Steel:"강철", Fairy:"페어리" };
         const config = this.battleConfig || {};
-        const seasonTypes = Array.isArray(config.types) ? config.types : [];
         body.replaceChildren();
 
         const head = el('div', 'background:#0f172a; border-radius:8px; padding:10px 12px;');
@@ -7364,53 +7395,114 @@ const app = {
         if (info.updatedAt) head.appendChild(el('div', 'color:#64748b; font-size:0.7rem; margin-top:2px;', `정보 갱신: ${text(info.updatedAt, 30)}`));
         body.appendChild(head);
 
-        const section = title => { const box = el('div', 'background:#334155; border-radius:8px; padding:10px 12px;'); box.appendChild(el('div', 'font-weight:800; color:#fbbf24; margin-bottom:6px;', title)); body.appendChild(box); return box; };
+        const section = title => { const box = el('div', 'background:#334155; border-radius:8px; padding:10px 12px;'); const t = el('div', 'font-weight:800; color:#fbbf24; margin-bottom:6px;', title); box.appendChild(t); body.appendChild(box); return box; };
         const bullets = (box, items) => items.forEach(item => { const t = text(item); if (t) box.appendChild(el('div', 'color:#e2e8f0; line-height:1.5; padding-left:10px; text-indent:-10px; white-space:pre-wrap; word-break:keep-all;', `• ${t}`)); });
+        // "▼ 펼치기" 토글: 작은 글씨, 연한 색
+        const toggle = (labelEl, panel) => {
+            const hint = el('span', 'font-size:0.7rem; font-weight:400; color:#94a3b8; margin-left:6px;', '▼ 펼치기');
+            labelEl.appendChild(hint);
+            labelEl.style.cursor = 'pointer';
+            panel.style.display = 'none';
+            labelEl.addEventListener('click', () => {
+                const open = panel.style.display === 'none';
+                panel.style.display = open ? 'block' : 'none';
+                hint.textContent = open ? '▲ 접기' : '▼ 펼치기';
+            });
+        };
+        const portrait = (idx, size) => {
+            const img = el('img', `width:${size}px; height:${size}px; border-radius:50%; object-fit:cover; background:#1e293b; flex-shrink:0;`);
+            img.src = `./battle/portraits/${(idx % 8) + 1}.webp`; img.alt = '';
+            img.onerror = () => { img.style.visibility = 'hidden'; };
+            return img;
+        };
         let hasContent = false;
 
-        const general = list(info.generalNotes).filter(item => text(item));
-        if (general.length) { bullets(section('공통 안내'), general); hasContent = true; }
+        const common = info.commonRule && typeof info.commonRule === 'object' ? info.commonRule : null;
+        const commonItems = common ? list(common.items).filter(item => text(item)) : [];
+        const commonFrom = common ? parseInt(common.fromExtraRound, 10) || 0 : 0;
+        if (commonItems.length) {
+            const box = section('공통 룰');
+            if (commonFrom) box.appendChild(el('div', 'color:#94a3b8; font-size:0.75rem; margin-bottom:4px;', `엑스트라 ${commonFrom}라운드부터 적용`));
+            bullets(box, commonItems);
+            hasContent = true;
+        }
 
-        const rules = list(info.roundRules).filter(rule => rule && (text(rule.text) || text(rule.hp)));
+        const bossRows = this.seasonBossRows(info);
+        if (bossRows.length) {
+            const box = section('관장별 패시브');
+            const panel = el('div', '');
+            toggle(box.firstChild, panel);
+            bossRows.forEach(({ typeKey, idx, boss }) => {
+                const row = el('div', 'display:flex; gap:10px; border-top:1px solid #475569; padding:8px 0;');
+                const col = el('div', 'flex:1; min-width:0;');
+                col.appendChild(el('div', 'font-weight:700; color:#f8fafc;', this.seasonBossTitle(typeKey, boss)));
+                if (text(boss.hp)) col.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `HP: ${text(boss.hp, 80)}`));
+                bullets(col, list(boss.passives));
+                if (text(boss.notes)) col.appendChild(el('div', 'color:#94a3b8; font-size:0.78rem; margin-top:2px; white-space:pre-wrap;', text(boss.notes, 500)));
+                row.append(portrait(idx, 44), col);
+                panel.appendChild(row);
+            });
+            box.appendChild(panel);
+            hasContent = true;
+        }
+
+        const rules = list(info.roundRules).filter(rule => rule && text(rule.label));
         if (rules.length) {
             const box = section('라운드 특수 룰 · HP');
             rules.forEach(rule => {
                 const row = el('div', 'border-top:1px solid #475569; padding:6px 0;');
-                row.appendChild(el('div', 'font-weight:700; color:#f8fafc;', text(rule.label || '라운드', 40)));
+                row.appendChild(el('div', 'font-weight:700; color:#f8fafc;', text(rule.label, 40)));
                 if (text(rule.hp)) row.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `HP: ${text(rule.hp, 80)}`));
-                if (text(rule.text)) row.appendChild(el('div', 'color:#e2e8f0; line-height:1.5; white-space:pre-wrap;', text(rule.text, 500)));
+                if (text(rule.score)) row.appendChild(el('div', 'color:#cbd5e1; font-size:0.8rem;', `요구 점수: ${text(rule.score, 30)}`));
+                const extra = parseInt(rule.extraRound, 10) || 0;
+                const firstExtra = extra || parseInt(rule.fromExtraRound, 10) || 0;
+                const withCommon = commonItems.length && commonFrom && firstExtra >= commonFrom;
+                const specials = extra ? bossRows.map(item => ({ ...item, rule: this.seasonSpecialRule(item.boss, extra) })).filter(item => item.rule) : [];
+                if (specials.length) {
+                    const label = el('div', 'color:#e2e8f0; margin-top:2px;', withCommon ? '특수 룰 1종 + 공통 룰' : '특수 룰 1종');
+                    const panel = el('div', 'margin-top:4px;');
+                    toggle(label, panel);
+                    specials.forEach(({ typeKey, idx, boss, rule: r }) => {
+                        const line = el('div', 'display:flex; align-items:center; gap:8px; padding:4px 0;');
+                        const col = el('div', 'flex:1; min-width:0;');
+                        col.appendChild(el('div', 'color:#cbd5e1; font-size:0.75rem;', this.seasonBossTitle(typeKey, boss)));
+                        col.appendChild(el('div', 'color:#f8fafc; line-height:1.4;', r));
+                        line.append(portrait(idx, 32), col);
+                        panel.appendChild(line);
+                    });
+                    row.append(label, panel);
+                } else if (text(rule.note)) {
+                    row.appendChild(el('div', 'color:#e2e8f0; margin-top:2px; white-space:pre-wrap;', text(rule.note, 200) + (withCommon ? ' + 공통 룰' : '')));
+                } else if (withCommon) {
+                    row.appendChild(el('div', 'color:#e2e8f0; margin-top:2px;', '공통 룰'));
+                }
                 box.appendChild(row);
             });
             hasContent = true;
         }
 
-        const bosses = list(info.bosses).filter(boss => boss && typeof boss === 'object');
-        const bossByType = {};
-        bosses.forEach(boss => { if (boss.type) bossByType[boss.type] = boss; });
-        const order = seasonTypes.length ? seasonTypes : bosses.map(boss => boss.type).filter(Boolean);
-        const bossRows = order.map((typeKey, idx) => ({ typeKey, idx, boss: bossByType[typeKey] })).filter(item => item.boss && (text(item.boss.leader) || text(item.boss.hp) || list(item.boss.passives).some(p => text(p)) || text(item.boss.notes)));
-        if (bossRows.length) {
-            const box = section('관장별 보스 패시브');
-            bossRows.forEach(({ typeKey, idx, boss }) => {
-                const row = el('div', 'display:flex; gap:10px; border-top:1px solid #475569; padding:8px 0;');
-                const img = el('img', 'width:44px; height:44px; border-radius:50%; object-fit:cover; background:#1e293b; flex-shrink:0;');
-                img.src = `./battle/portraits/${(idx % 8) + 1}.webp`; img.alt = '';
-                img.onerror = () => { img.style.visibility = 'hidden'; };
-                const col = el('div', 'flex:1; min-width:0;');
-                const cleanType = String(typeKey).replace('Type_', '');
-                const title = [typeNameMap[cleanType] ? `${typeNameMap[cleanType]} 약점` : cleanType, text(boss.leader, 30)].filter(Boolean).join(' · ');
-                col.appendChild(el('div', 'font-weight:700; color:#f8fafc;', title));
-                if (text(boss.hp)) col.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `HP: ${text(boss.hp, 80)}`));
-                bullets(col, list(boss.passives));
-                if (text(boss.notes)) col.appendChild(el('div', 'color:#94a3b8; font-size:0.78rem; margin-top:2px; white-space:pre-wrap;', text(boss.notes, 500)));
-                row.append(img, col);
-                box.appendChild(row);
-            });
-            hasContent = true;
-        }
-
-        if (!hasContent) body.appendChild(el('div', 'text-align:center; padding:18px; color:#94a3b8; line-height:1.6; white-space:pre-line;', '아직 이번 시즌의 보스 패시브·라운드 룰이 등록되지 않았어요.\n공지가 나오면 업데이트됩니다.'));
+        if (!hasContent) body.appendChild(el('div', 'text-align:center; padding:18px; color:#94a3b8; line-height:1.6; white-space:pre-line;', '아직 이번 시즌 규칙이 등록되지 않았어요.\n공지가 나오면 업데이트됩니다.'));
         if (text(info.source)) body.appendChild(el('div', 'color:#64748b; font-size:0.7rem; text-align:right;', `출처: ${text(info.source, 100)}`));
+    },
+
+    // 전략 탭: 펼친 관장의 현재 보는 라운드 패시브·특수 룰 (양념 위에 표시)
+    renderBossPassiveHtml(typeKey, roundNum) {
+        const info = this.seasonInfoCache;
+        if (!info) return '';
+        const item = this.seasonBossRows(info).find(row => row.typeKey === typeKey);
+        if (!item) return '';
+        const esc = value => this.seasonText(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+        const extra = roundNum - (this.normalRoundCount || 3);
+        const lines = (Array.isArray(item.boss.passives) ? item.boss.passives.slice(0, 20) : []).map(esc).filter(Boolean).map(p => `<div>• ${p}</div>`);
+        const special = this.seasonSpecialRule(item.boss, extra);
+        if (special) lines.push(`<div style="color:#b45309; font-weight:700;">• 특수 룰: ${esc(special)}</div>`);
+        const common = info.commonRule && typeof info.commonRule === 'object' ? info.commonRule : null;
+        const commonFrom = common ? parseInt(common.fromExtraRound, 10) || 0 : 0;
+        const commonItems = common && Array.isArray(common.items) ? common.items.map(esc).filter(Boolean) : [];
+        if (commonFrom && extra >= commonFrom && commonItems.length) lines.push(`<div style="color:#b45309; font-weight:700;">• 공통 룰: ${commonItems.join(', ')}</div>`);
+        if (!lines.length) return '';
+        return `<div style="margin:0 0 8px; padding:7px 9px; border-radius:6px; background:#f8fafc; border:1px solid #e2e8f0; font-size:0.75rem; line-height:1.5; color:#334155; text-align:left; word-break:keep-all;">
+                    <div style="font-weight:800; color:#482365; margin-bottom:2px;">관장 패시브</div>${lines.join('')}</div>`;
     },
 
     sanitizeScoreHistory(raw) {
