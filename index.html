@@ -1451,16 +1451,18 @@
 
         <div class="strategy-header" style="padding-bottom: 8px;"> 
             
-            <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1;">
-                <h3 style="margin:0; font-size:1.1rem; font-weight:800;">체육관 배틀 전략</h3>
+            <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <h3 style="margin:0; font-size:1.1rem; font-weight:800; white-space: nowrap;">체육관 배틀 전략</h3>
+                    <button type="button" style="padding: 3px 8px; width: auto; margin: 0; font-size: 0.68rem; font-weight: bold; line-height: 1.2; border-radius: 999px; border: 1px solid rgba(255,255,255,0.4); background: transparent; color: #e2e8f0; white-space: nowrap; cursor: pointer;" onclick="app.openSeasonInfoModal()" title="공통 룰·관장 패시브·라운드 특수 룰·HP">시즌 규칙</button>
+                </div>
                 
                 <select id="round-selector" onchange="app.changeViewingRound(this.value)" 
-                        style="padding: 1px 6px; font-size: 0.8rem; opacity:0.8; border-radius: 5px; background: rgba(255,255,255,0.15); color: #ffffff; border: 0px solid rgba(255,255,255,0.2); outline: none; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.2); width: auto; margin-bottom: 2px;">
+                        style="padding: 1px 6px; font-size: 0.8rem; opacity:0.8; border-radius: 5px; background: rgba(255,255,255,0.15); color: #ffffff; border: 0px solid rgba(255,255,255,0.2); outline: none; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.2); width: auto; max-width: 100%; margin-bottom: 2px;">
                     </select>
             </div>
 
             <div style="display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0;">
-                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="공통 룰·관장 패시브·라운드 특수 룰·HP">시즌 규칙</button>
                 <button id="btn-refresh-strategy" class="btn-refresh-strategy" style="padding: 6px; height: 30px; width: 30px; display: flex; align-items: center; margin-top: 6px; justify-content: center;" onclick="app.loadStrategyData(true)" title="전략 데이터 새로고침">
                     <img id="refresh-icon" src="./icons/badges/refresh.png" style="width: 30px; height: 30px; display: block; object-fit: contain;" alt="새로고침">
                 </button>
