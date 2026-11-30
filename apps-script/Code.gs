@@ -2497,14 +2497,6 @@ function writeCleanupMemberColumn_(sheet, rows, column, valueFor) {
   }
 }
 
-// Run once from the editor: keeps exactly one daily trigger for syncDailyVoteTiers (about 5 AM).
-function installDailyTierTrigger() {
-  const existing = ScriptApp.getProjectTriggers().filter(function(t) { return t.getHandlerFunction() === "syncDailyVoteTiers"; });
-  existing.slice(1).forEach(function(t) { ScriptApp.deleteTrigger(t); });
-  if (!existing.length) ScriptApp.newTrigger("syncDailyVoteTiers").timeBased().everyDays(1).atHour(5).create();
-  console.log("syncDailyVoteTiers triggers: " + ScriptApp.getProjectTriggers().filter(function(t) { return t.getHandlerFunction() === "syncDailyVoteTiers"; }).length);
-}
-
 function syncDailyVoteTiers() {
   refreshAllMemberTiers();
   return withSheetWriteLock_(function(flush) {
