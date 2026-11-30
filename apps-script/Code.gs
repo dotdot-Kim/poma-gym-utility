@@ -2924,7 +2924,7 @@ function runAutomatedCleanupLocked_() {
     // Only changed rows are written; unrelated members and identifiers stay intact.
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return new Date(now).toISOString(); });
-    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode || ""; });
+    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, true) : ""; });
     plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
     plan.strategyRows.slice().reverse().forEach(function(row) { strategySheet.deleteRow(row); });
     plan.gymRows.slice().reverse().forEach(function(row) { gymSheet.deleteRow(row); });
@@ -3026,7 +3026,9 @@ function buildListedGymRemovalPlan_(gymData, memberData, strategyData, codes) {
   codes.forEach(function(code) { if (plan.gymCodes.indexOf(code) < 0) plan.notFound.push(code); });
   for (let i = 1; i < memberData.length; i++) {
     if (wanted[normalizeGymCode_(memberData[i][mh.GYM_Code])]) {
-      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), name: stripPrefix_(memberData[i][mh.Name], "N_"), rowIndex: i + 1, gymCode: normalizeGymCode_(memberData[i][mh.GYM_Code]) });
+      const detachCode = normalizeGymCode_(memberData[i][mh.GYM_Code]);
+      const nameAt = plan.gymCodes.indexOf(detachCode);
+      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), name: stripPrefix_(memberData[i][mh.Name], "N_"), rowIndex: i + 1, gymCode: detachCode, gymName: nameAt >= 0 ? plan.gymNames[nameAt] : "" });
     }
   }
   for (let i = 1; i < strategyData.length; i++) {
@@ -3059,7 +3061,7 @@ function removeListedGyms() {
     const now = new Date().toISOString();
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.GYM_Code + 1, function() { return "GYM-0000"; });
     writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Left_At + 1, function() { return now; });
-    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode || ""; });
+    if (mh.Prev_Gym !== undefined) writeCleanupMemberColumn_(memberSheet, plan.membersToDetach, mh.Prev_Gym + 1, function(item) { return item.gymCode ? prevGymLabel_(item.gymCode, item.gymName, true) : ""; });
     plan.membersToDetach.forEach(function(item) { bumpAuthVersion_("USER", item.userId); });
     plan.strategyRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { strategySheet.deleteRow(row); });
     plan.gymRows.slice().sort(function(a, b) { return b - a; }).forEach(function(row) { gymSheet.deleteRow(row); });
@@ -3103,6 +3105,7 @@ function buildAutomatedCleanupPlan_(gymData, memberData, strategyData, now) {
   const cutoff = now - 180 * 86400000;
   const activity = Object.create(null);
   const gymRowsByCode = Object.create(null);
+  const gymNamesByCode = Object.create(null);
   const seenUsers = Object.create(null);
   const plan = { expiredGymCodes: [], gymRows: [], strategyRows: [], membersToDetach: [], usersToDelete: [], protectedGymCodes: [] };
   for (let i = 1; i < gymData.length; i++) {
@@ -3110,6 +3113,7 @@ function buildAutomatedCleanupPlan_(gymData, memberData, strategyData, now) {
     const code = normalizeGymCode_(row[gh.GYM_Code]);
     if (!code || gymRowsByCode[code]) throw new Error("Cleanup stopped: blank or duplicate gym code.");
     gymRowsByCode[code] = i + 1;
+    gymNamesByCode[code] = stripPrefix_(row[gh.GYM_Name], "N_");
     const created = cleanupTimestamp_(row[gh.Created_At]);
     const login = cleanupTimestamp_(row[gh.Last_Login]);
     activity[code] = { last: Math.max(created || 0, login || 0), uncertain: created === null || login === null };
@@ -3150,7 +3154,8 @@ function buildAutomatedCleanupPlan_(gymData, memberData, strategyData, now) {
   plan.expiredGymCodes.forEach(function(code) { expired[code] = true; });
   for (let i = 1; i < memberData.length; i++) {
     if (expired[normalizeGymCode_(memberData[i][mh.GYM_Code])]) {
-      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), rowIndex: i + 1, gymCode: normalizeGymCode_(memberData[i][mh.GYM_Code]) });
+      const detachCode = normalizeGymCode_(memberData[i][mh.GYM_Code]);
+      plan.membersToDetach.push({ userId: String(memberData[i][mh.User_ID]).trim(), rowIndex: i + 1, gymCode: detachCode, gymName: gymNamesByCode[detachCode] || "" });
     }
   }
   for (let i = 1; i < strategyData.length; i++) {
@@ -3818,9 +3823,24 @@ function planRegisterMember_(payload, plan) {
 
 // Member_DB.Prev_Gym (optional column, found by header) keeps the gym a member left,
 // so an unaffiliated (GYM-0000) account can be traced back to its old gym.
-function planPrevGym_(plan, sheet, headers, rowIndex, oldGym) {
+// Stored as "GYM-XXXXXX (gym name)", or "GYM-XXXXXX (gym name, 폐쇄)" when the gym itself was
+// removed (closed by its admin or by cleanup). The name is looked up in Gym_List when not given.
+function prevGymLabel_(code, name, removed) {
+  const parts = [];
+  const gymName = String(name === undefined || name === null ? "" : name).replace(/[\r\n\t]+/g, " ").trim();
+  if (gymName) parts.push(gymName);
+  if (removed) parts.push("폐쇄");
+  return parts.length ? code + " (" + parts.join(", ") + ")" : code;
+}
+function gymNameForCode_(code) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Gym_List");
+  const found = sheet ? findGymRow_(sheet, code) : null;
+  return found ? stripPrefix_(found.row[1], "N_") : "";
+}
+function planPrevGym_(plan, sheet, headers, rowIndex, oldGym, gymName, removed) {
   if (!headers || headers.Prev_Gym === undefined || !oldGym || oldGym === "GYM-0000") return;
-  membershipSet_(plan, sheet, [rowIndex, headers.Prev_Gym + 1], [[oldGym]]);
+  if (gymName === undefined) gymName = gymNameForCode_(oldGym);
+  membershipSet_(plan, sheet, [rowIndex, headers.Prev_Gym + 1], [[prevGymLabel_(oldGym, gymName, removed)]]);
 }
 
 function planLeaveGym_(payload, plan) {
@@ -3942,7 +3962,7 @@ function planCloseGym_(payload, plan) {
     const userId = String(data[i][h.User_ID]).trim();
     membershipSet_(plan, member.sheet, [i + 1, h.GYM_Code + 1], [["GYM-0000"]]);
     membershipSet_(plan, member.sheet, [i + 1, h.Left_At + 1], [[now]]);
-    planPrevGym_(plan, member.sheet, h, i + 1, gym);
+    planPrevGym_(plan, member.sheet, h, i + 1, gym, gymName, true);
     membershipAuthVersion_(plan, "USER", userId);
     moved += 1;
   }
