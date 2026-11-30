@@ -2836,7 +2836,17 @@ const app = {
         return mult;
     },
 
-    // 멤버 한 명의 스펙 점수 (캐릭터 밸류 × 레벨 배율 합계)
+    // 사탕 점수 (전체 스펙 점수에만 포함): 노랑 5, 역할 사탕 3.5, 초각성 2
+    CANDY_SCORES: { yellow: 5, attack: 3.5, tech: 3.5, support: 3.5, speed: 3.5, field: 3.5, awaken: 2 },
+    candySpecScore(candies) {
+        const source = candies && typeof candies === 'object' ? candies : {};
+        return Object.keys(this.CANDY_SCORES).reduce((sum, key) => {
+            const count = Math.max(0, Math.floor(Number(source[key]) || 0));
+            return sum + this.CANDY_SCORES[key] * count;
+        }, 0);
+    },
+
+    // 멤버 한 명의 전체 스펙 점수 (캐릭터 밸류 × 레벨 배율 합계 + 사탕)
     memberSpecScore(m) {
         if (!m) return 0;
         const roster = m.roster || {};
@@ -2846,7 +2856,7 @@ const app = {
             const lvl = roster[code];
             if (lvl && charDB[code]) score += (charDB[code].valueScore || 0) * this.getMultiplier(charDB[code], lvl);
         });
-        return score;
+        return score + this.candySpecScore(m.candies);
     },
 
     // 티켓 수량별 색상 (0~2 빨강, 3~5 주황, 6~8 파랑, 9+ 초록)
@@ -3642,6 +3652,7 @@ const app = {
                     totalSpecScore += (baseScore * levelMultiplier);
                 }
             });
+            totalSpecScore += this.candySpecScore(myData.candies);
             // DB 티어 무시하고 방금 계산한 총점으로 진짜 티어를 알아내어 자동 승급 적용
             if(this.getTierByScore) {
                 this.session.tier = this.getTierByScore(totalSpecScore); 
@@ -4291,6 +4302,10 @@ const app = {
                     dynamicScore += finalCharScore;
                 }
             });
+            // 사탕은 전체 스펙 점수에만 포함 (타입·배틀 필터 점수에는 넣지 않음)
+            const candyScore = this.candySpecScore(member.candies);
+            totalScore += candyScore;
+            if (filterVal === 'all' && !search.code && !(levelMin > 1)) dynamicScore += candyScore;
             return {
                 name: member.name,
                 candies: member.candies || {},
@@ -6201,6 +6216,7 @@ const app = {
                     typeChars.sort((a,b) => (charDB[b.code]?.valueScore || 0) - (charDB[a.code]?.valueScore || 0));
 
                     // 티어 뱃지 기능
+                    totalSpecScore += app.candySpecScore(member.candies);
                     const currentTier = app.getTierByScore(totalSpecScore);
 
                     const localTierMap = {
