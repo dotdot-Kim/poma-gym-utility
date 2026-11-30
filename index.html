@@ -1603,8 +1603,8 @@
     <div class="modal-content" onclick="event.stopPropagation()">
         <h3>문의하기</h3>
         <p style="margin:6px 0 12px; font-size:13px; color:#666;">문의할 곳을 골라 주세요. 새 창으로 열립니다.</p>
-        <a class="inquiry-choice" href="https://gall.dcinside.com/pokemonmasters/334346" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/dc.png" alt="" width="40" height="40"><span>디시에 문의</span></a>
-        <a class="inquiry-choice" href="https://discord.gg/MRdcYszqj2" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/discord.png" alt="" width="40" height="40"><span>디코에 문의</span></a>
+        <a class="inquiry-choice" href="https://gall.dcinside.com/pokemonmasters/334346" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/dc.png" alt="" width="40" height="40"><span>갤러리에 문의</span></a>
+        <a class="inquiry-choice" href="https://discord.gg/MRdcYszqj2" target="_blank" rel="noopener" onclick="app.closeModal('modal-inquiry')"><img src="./icons/ui/discord.png" alt="" width="40" height="40"><span>디스코드 채널에 문의</span></a>
         <button class="btn-outline" onclick="app.closeModal('modal-inquiry')">닫기</button>
     </div>
 </div>
@@ -4360,7 +4360,7 @@ const app = {
         if (!this.captureScriptPromise) {
             this.captureScriptPromise = new Promise((resolve, reject) => {
                 const script = document.createElement('script');
-                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-1`;
+                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-2`;
                 script.onload = resolve;
                 script.onerror = () => { this.captureScriptPromise = null; reject(new Error('script')); };
                 document.head.appendChild(script);
@@ -4424,6 +4424,8 @@ const app = {
             if (card.level && card.level.swirlUnsure) notes.push('초각성 여부가 애매해요');
             const options = (card.ambiguous ? card.candidates : []).map(c => c.code).filter(code => charDB[code]);
             if (card.ambiguous) notes.push('비슷한 캐릭터가 있어요');
+            // 주인공은 유저마다 생김새가 달라서 얼굴 비교를 하지 않음
+            if (card.unsure && !card.ambiguous && !/^주인공/.test(String(info.name || ''))) notes.push('그림이 덜 닮았어요. 다른 캐릭터면 체크를 빼 주세요');
             if (after && after < before) notes.push('지금보다 낮은 레벨이에요');
             if (after && after === before && !card.ambiguous) { same += 1; return; }
             rows.push({ code: card.code, options: options.includes(card.code) ? options : [card.code].concat(options), before, after, notes, include: !!after && after > before });
@@ -4459,7 +4461,7 @@ const app = {
                 pick.onchange = () => { row.code = pick.value; row.before = Number(this.editRosterState[row.code]) || 0; this.renderCaptureRows(); };
                 mid.appendChild(pick);
             } else {
-                mid.appendChild(el('div', 'font-weight: 700; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', info.name || row.code));
+                mid.appendChild(el('div', 'font-weight: 700; font-size: 0.85rem; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; margin-bottom: 2px;', info.name || row.code));
             }
             const change = el('div', 'display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569;');
             change.appendChild(el('span', '', this.captureLevelLabel(row.before)));
