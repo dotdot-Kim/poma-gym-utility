@@ -7492,7 +7492,7 @@ const app = {
                 // 특수 룰: 내용 (적용 라운드) — 엑스트라 라운드에서 3종이 순서대로 반복
                 list(boss.specialRules).slice(0, 3).forEach((rule, k) => {
                     const t = text(rule, 120);
-                    if (t) col.appendChild(el('div', 'color:#7dd3fc; line-height:1.5; padding-left:10px; text-indent:-10px; white-space:pre-wrap; word-break:keep-all;', `• 특수 룰: ${t} (엑스트라 ${k + 1}·${k + 4}·${k + 7}·${k + 10}…라운드)`));
+                    if (t) col.appendChild(el('div', 'color:#7dd3fc; line-height:1.5; padding-left:10px; text-indent:-10px; white-space:pre-wrap; word-break:keep-all;', `• ${t} (${k + 1}·${k + 4}·${k + 7}·${k + 10}…)`));
                 });
                 if (text(boss.notes)) col.appendChild(el('div', 'color:#94a3b8; font-size:0.78rem; margin-top:2px; white-space:pre-wrap;', text(boss.notes, 500)));
                 row.append(portrait(idx, 44), col);
