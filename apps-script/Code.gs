@@ -562,6 +562,7 @@ function createResponse(success, message, data, errorCode) {
     catch (_) { response.battleRulesError = "BATTLE_CONFIG_INVALID"; }
   }
   if (errorCode) response.errorCode = errorCode;
+  if (!success) logFailedResponse_(response);
   if (PMEX_REQUEST_CONTEXT && Object.keys(PMEX_REQUEST_CONTEXT.authResponse || {}).length) response.auth = PMEX_REQUEST_CONTEXT.authResponse;
   // Where the server spent its time (ms). Diagnostics only; clients may ignore it.
   const timing = PMEX_REQUEST_CONTEXT && PMEX_REQUEST_CONTEXT.timing;
@@ -572,6 +573,23 @@ function createResponse(success, message, data, errorCode) {
     if (quotaPercent !== null) response.timing.quotaPercent = quotaPercent;
   }
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Every failed reply leaves one line in the execution log, keyed by the inquiry code
+// (requestId) the app shows, so a reported code can be found later. No PINs or tokens.
+function logFailedResponse_(response) {
+  try {
+    const ctx = PMEX_REQUEST_CONTEXT || {};
+    const member = ctx.member || {};
+    console.warn("[" + response.requestId + "] FAIL " + JSON.stringify({
+      action: ctx.action || "",
+      code: response.errorCode || "",
+      message: String(response.message || "").substring(0, 200),
+      user: member.userId || "",
+      gym: member.gymCode || "",
+      data: Object.keys(response.data || {}).slice(0, 10)
+    }));
+  } catch (ignore) {}
 }
 
 // Token authentication --------------------------------------------------------
