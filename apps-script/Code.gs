@@ -1184,7 +1184,11 @@ function updateTierCache() { return invalidateTierCache_(); }
 // Spec tiers are relative: rank every user's spec score and cut by percentile.
 // Top 7% Master, to 25% Hyper, to 55% Super, to 90% Regular, bottom 10% Beginner.
 const PMEX_SPEC_TIER_RATIOS = Object.freeze([["Master", 0.07], ["Hyper", 0.25], ["Super", 0.55], ["Regular", 0.90]]);
-const PMEX_SPEC_CUTOFF_CACHE_SECONDS = 600;
+// Cutoffs are recomputed at most once a day (daily trigger or first request after 24h)
+// and kept in Script Properties, with a 6h CacheService copy in front of it.
+const PMEX_SPEC_CUTOFF_CACHE_SECONDS = 21600;
+const PMEX_SPEC_CUTOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const PMEX_SPEC_CUTOFF_KEY = "PMEX_SPEC_CUTOFFS_V4";
 
 function tierListByCode_(tierList) {
   const byCode = {};
@@ -1253,17 +1257,36 @@ function computeSpecTierCutoffs_(memberData, headers, byCode) {
   return cutoffs;
 }
 
-function getSpecTierCutoffs_(memberData, headers, byCode) {
+function saveSpecTierCutoffs_(cutoffs) {
+  const json = JSON.stringify({ at: Date.now(), cutoffs: cutoffs });
+  try { PropertiesService.getScriptProperties().setProperty(PMEX_SPEC_CUTOFF_KEY, json); } catch (ignore) {}
+  try { CacheService.getScriptCache().put(PMEX_SPEC_CUTOFF_KEY, json, PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+}
+
+function readStoredSpecTierCutoffs_() {
   const cache = CacheService.getScriptCache();
-  const key = "PMEX_SPEC_CUTOFFS_V3_" + getTierVersion_();
-  const cached = cache.get(key);
-  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+  let raw = null;
+  try { raw = cache.get(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {}
+  let fromCache = !!raw;
+  if (!raw) { try { raw = PropertiesService.getScriptProperties().getProperty(PMEX_SPEC_CUTOFF_KEY); } catch (ignore) {} }
+  if (!raw) return null;
+  try {
+    const stored = JSON.parse(raw);
+    if (!stored || !stored.cutoffs || !(Date.now() - Number(stored.at || 0) < PMEX_SPEC_CUTOFF_MAX_AGE_MS)) return null;
+    if (!fromCache) { try { cache.put(PMEX_SPEC_CUTOFF_KEY, raw, PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {} }
+    return stored.cutoffs;
+  } catch (ignore) { return null; }
+}
+
+function getSpecTierCutoffs_(memberData, headers, byCode) {
+  const stored = readStoredSpecTierCutoffs_();
+  if (stored) return stored;
   if (!memberData) {
     memberData = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Member_DB").getDataRange().getValues();
     headers = headerMap_(memberData[0]);
   }
   const cutoffs = computeSpecTierCutoffs_(memberData, headers, byCode || tierListByCode_(getTierListCached_()));
-  try { cache.put(key, JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+  saveSpecTierCutoffs_(cutoffs);
   return cutoffs;
 }
 
@@ -1289,7 +1312,7 @@ function refreshAllMemberTiers() {
     const h = headerMap_(data[0]);
     const byCode = tierListByCode_(getTierListCached_());
     const cutoffs = computeSpecTierCutoffs_(data, h, byCode);
-    try { CacheService.getScriptCache().put("PMEX_SPEC_CUTOFFS_V3_" + getTierVersion_(), JSON.stringify(cutoffs), PMEX_SPEC_CUTOFF_CACHE_SECONDS); } catch (ignore) {}
+    saveSpecTierCutoffs_(cutoffs);
     const output = [];
     const gyms = {};
     let changed = 0;
@@ -2472,6 +2495,14 @@ function writeCleanupMemberColumn_(sheet, rows, column, valueFor) {
     sheet.getRange(rows[start].rowIndex, column, end - start, 1).setValues(rows.slice(start, end).map(function(item) { return [valueFor(item)]; }));
     start = end;
   }
+}
+
+// Run once from the editor: keeps exactly one daily trigger for syncDailyVoteTiers (about 5 AM).
+function installDailyTierTrigger() {
+  const existing = ScriptApp.getProjectTriggers().filter(function(t) { return t.getHandlerFunction() === "syncDailyVoteTiers"; });
+  existing.slice(1).forEach(function(t) { ScriptApp.deleteTrigger(t); });
+  if (!existing.length) ScriptApp.newTrigger("syncDailyVoteTiers").timeBased().everyDays(1).atHour(5).create();
+  console.log("syncDailyVoteTiers triggers: " + ScriptApp.getProjectTriggers().filter(function(t) { return t.getHandlerFunction() === "syncDailyVoteTiers"; }).length);
 }
 
 function syncDailyVoteTiers() {
