@@ -3,6 +3,7 @@
     "seasonName": "「제5회 집결! 관동 체육관 관장」",
     "startDate": "2026-12-03",
     "endDate": "2026-12-10",
+    "normalRounds": 3,
     "types": [
         "Type_Fighting",
         "Type_Electric",

@@ -5097,7 +5097,10 @@ const app = {
         try {
             const res = await fetch(`./battle_config.json?v=${Math.floor(Date.now() / 60000)}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const config = this.sanitizeBattleConfig(await res.json());
+            const rawConfig = await res.json();
+            const normal = Number.parseInt(rawConfig && rawConfig.normalRounds, 10);
+            if (Number.isInteger(normal) && normal >= 1 && normal <= 20) this.normalRoundCount = normal;
+            const config = this.sanitizeBattleConfig(rawConfig);
             if (!this.serverBattleRulesAt) this.battleConfig = config;
         } catch (e) {
             console.warn("battle_config.json 로드 실패.");
@@ -5487,6 +5490,14 @@ const app = {
         }
     },
 
+    // 라운드 표기: 일반 라운드(기본 1~3) 다음부터 "엑스트라 N라운드"
+    normalRoundCount: 3,
+    roundLabel(round) {
+        const r = Number.parseInt(round, 10) || 1;
+        const normal = this.normalRoundCount || 3;
+        return r <= normal ? `${r}라운드` : `엑스트라 ${r - normal}라운드`;
+    },
+
     // 라운드 선택기(드롭다운) 그리기
     renderRoundSelector() {
         const selector = document.getElementById('round-selector');
@@ -5500,7 +5511,7 @@ const app = {
         
         // 제목 아랫쪽 현재 라운드 텍스트 갱신
         if (roundText) {
-            roundText.innerText = `현재 라운드: ${actualRound} 라운드`;
+            roundText.innerText = `현재 라운드: ${this.roundLabel(actualRound)}`;
         }
 
         // 10라운드 도달 시 20라운드까지 확장, 아니면 15라운드까지
@@ -5511,7 +5522,7 @@ const app = {
             for (let i = 1; i <= maxRound; i++) {
                 const isCurrent = (i === actualRound);
                 const isPast = (i < actualRound);
-                const label = `${i} 라운드 ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
+                const label = `${this.roundLabel(i)} ${isCurrent ? '(진행중)' : (isPast ? '(클리어)' : '(예정)')}`;
                 optionsHtml += `<option value="${i}" ${i === parseInt(this.viewingRound) ? 'selected' : ''}>${label}</option>`;
             }
             selector.innerHTML = optionsHtml;
@@ -5576,11 +5587,11 @@ const app = {
             const nextActionHtml = displayRound < 20 ? `
                 <div style="font-size: 0.78rem; color: #ecfdf5; margin-bottom: 10px;">모든 보스가 격파되었습니다. 다음 라운드로 진행하세요!</div>
                 <button onclick="app.goToNextRound(${nextRoundNum})" style="background: #ffffff; color: #047857; font-weight: 900; border: none; padding: 10px 20px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
-                    ${nextRoundNum} 라운드로 이동
+                    ${this.roundLabel(nextRoundNum)}로 이동
                 </button>` : `<div style="font-size: 0.78rem; color: #ecfdf5;">최종 라운드가 완료되었습니다.</div>`;
             html += `
                 <div style="background: linear-gradient(135deg, #059669, #10b981); color: white; padding: 15px; border-radius: 12px; margin-bottom: 15px; text-align: center; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
-                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">🎉 ${displayRound} 라운드 완파 (ALL CLEAR)</div>
+                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">🎉 ${this.roundLabel(displayRound)} 완파 (ALL CLEAR)</div>
                     ${nextActionHtml}
                 </div>
             `;
@@ -7154,7 +7165,7 @@ const app = {
             }
             
             if (isCleared) {
-                if (this.showToast) this.showToast(`🎉 라운드 클리어! ${newR} 라운드로 이동했습니다.`);
+                if (this.showToast) this.showToast(`🎉 라운드 클리어! ${this.roundLabel(newR)}로 이동했습니다.`);
                 const roundSelect = document.getElementById('round-selector');
                 if (roundSelect) roundSelect.value = newR;
             }
@@ -7285,7 +7296,7 @@ const app = {
     // 🌟 [Part 5] 라운드 클리어 축하 팝업 표시
     showRoundClearPopup(newRoundNum) {
         const roundText = document.getElementById('clear-round-num');
-        if (roundText) roundText.innerText = newRoundNum - 1; // 방금 깬 라운드(직전 라운드) 번호 표시
+        if (roundText) roundText.innerText = this.roundLabel(newRoundNum - 1); // 방금 깬 라운드(직전 라운드) 표시
         this.openModal('modal-round-clear');
     },
 
