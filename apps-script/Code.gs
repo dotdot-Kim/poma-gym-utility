@@ -3823,14 +3823,11 @@ function planRegisterMember_(payload, plan) {
 
 // Member_DB.Prev_Gym (optional column, found by header) keeps the gym a member left,
 // so an unaffiliated (GYM-0000) account can be traced back to its old gym.
-// Stored as "GYM-XXXXXX (gym name)", or "GYM-XXXXXX (gym name, 폐쇄)" when the gym itself was
+// Stored as "GYM-XXXXXX (gym name)", or "[폐쇄] GYM-XXXXXX (gym name)" when the gym itself was
 // removed (closed by its admin or by cleanup). The name is looked up in Gym_List when not given.
 function prevGymLabel_(code, name, removed) {
-  const parts = [];
   const gymName = String(name === undefined || name === null ? "" : name).replace(/[\r\n\t]+/g, " ").trim();
-  if (gymName) parts.push(gymName);
-  if (removed) parts.push("폐쇄");
-  return parts.length ? code + " (" + parts.join(", ") + ")" : code;
+  return (removed ? "[폐쇄] " : "") + code + (gymName ? " (" + gymName + ")" : "");
 }
 function gymNameForCode_(code) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Gym_List");
