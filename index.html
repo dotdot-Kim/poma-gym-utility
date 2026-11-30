@@ -2859,8 +2859,8 @@ const app = {
 
     // [신규] 총 스펙 점수에 따라 자동으로 티어를 판독하는 함수
     // 전체 유저 스펙 점수 순위 기준(서버가 계산한 기준점): 상위 5% 마스터, 20% 하이퍼, 50% 슈퍼, 90% 레귤러, 하위 10% 비기너
-    getTierByScore(totalScore) {
-        const cut = this.gymData && this.gymData.specTierCutoffs;
+    getTierByScore(totalScore, cutoffs) {
+        const cut = cutoffs || (this.gymData && this.gymData.specTierCutoffs);
         if (!(totalScore > 0)) return "Beginner";
         if (cut && cut.total > 0) {
             for (const tier of ["Master", "Hyper", "Super", "Regular"]) {
@@ -4230,9 +4230,14 @@ const app = {
         if (filterVal === 'battle' && this.battleConfig && this.battleConfig.types) targetTypes = this.battleConfig.types;
         else if (filterVal !== 'all') targetTypes = [filterVal];
 
+        // 필터를 건 상태의 티어 뱃지: 실제 티어가 아니라, 그 필터 기준 전체 유저 중 상위 몇 %인지로 표시
+        const allCuts = this.gymData.specTierCutoffs || null;
+        const filterCuts = !allCuts || filterVal === 'all' ? null
+            : (filterVal === 'battle' ? allCuts.battle : (allCuts.byType && allCuts.byType[filterVal])) || null;
         const processedMembers = this.gymData.members.map(member => {
             let totalScore = 0;
             let dynamicScore = 0;
+            let filterTypeScore = 0;
             const filteredChars = [];
             let userChars = [];
             if (member.roster && Object.keys(member.roster).length > 0) {
@@ -4250,6 +4255,7 @@ const app = {
                 if (!charInfo) return;
                 const finalCharScore = (charInfo.valueScore || 0) * this.getMultiplier(charInfo, c.level);
                 totalScore += finalCharScore;
+                if (filterVal !== 'all' && targetTypes.includes(charInfo.type)) filterTypeScore += finalCharScore;
                 if (search.code && c.code === search.code) searchHit = c;
                 const typeOk = filterVal === 'all' || targetTypes.includes(charInfo.type) || (search.code && c.code === search.code);
                 if (typeOk && c.level >= levelMin && (!exOnly || charInfo.exZone)) {
@@ -4260,7 +4266,7 @@ const app = {
             return {
                 name: member.name,
                 candies: member.candies || {},
-                tier: this.getTierByScore(totalScore),
+                tier: filterCuts && filterCuts.total > 0 ? this.getTierByScore(filterTypeScore, filterCuts) : (filterVal === 'all' ? this.getTierByScore(totalScore) : (member.tier || this.getTierByScore(totalScore))),
                 score: dynamicScore.toFixed(1),
                 searchHit,
                 chars: this.sortRosterChars(filteredChars, search.code, filterVal !== 'all' && filterVal !== 'battle')
