@@ -344,12 +344,12 @@
 
         /* ======== 1. 헤더 기본 상태 (화면 안에서 얌전히 스크롤 됨) ======== */
         #edit-sticky-header {
-            position: relative; /* 🌟 sticky 대신 relative로 변경하여 억지로 따라다니지 않게 함 */
+            position: relative; /* sticky 대신 relative로 변경하여 억지로 따라다니지 않게 함 */
             background: var(--white);
             z-index: 1000;            
             margin: -15px -15px 15px -15px; 
             padding: 15px 15px 5px 15px;
-            /* 🌟 fixed로 변신할 때 자연스럽게 보이도록 transition은 제거 */
+            /* fixed로 변신할 때 자연스럽게 보이도록 transition은 제거 */
         }
 
         .edit-controls-row {
@@ -904,7 +904,7 @@
         #battle-inactive-content {
             text-align: center;
             
-            /* 👇 [수정 위치 1] 비활성화 시 멤버 로스터 버튼 '두께(위아래 여백)' 지정 */
+            /* [수정 위치 1] 비활성화 시 멤버 로스터 버튼 '두께(위아래 여백)' 지정 */
             /* 예: 앞의 35px을 45px로 늘리면 위아래로 더 뚱뚱해집니다. */
             padding: 50px 16px; 
             
@@ -920,7 +920,7 @@
 
         .widget-half {
             flex: 1;
-            /* 👇 평소(활성화 상태)일 때의 기본 버튼 두께 */
+            /* 평소(활성화 상태)일 때의 기본 버튼 두께 */
             padding: 16px 8px; 
             height: auto;
             
@@ -961,7 +961,7 @@
             background: rgba(255, 255, 255, 0.25);
         }
         
-        /* 🌟 새로고침 통신 중 회전 애니메이션 */
+        /* 새로고침 통신 중 회전 애니메이션 */
         .spin-anim {
             animation: spin 0.8s linear infinite;
         }
@@ -1104,15 +1104,15 @@
         .position-header.pos-header-SubDPS { background-color: #f1f5f9; border-bottom: 1px solid #e2e8f0; } 
         .position-header.pos-header-SubDPS span { color: #0369a1; }
 
-        /* 🌟 아이콘 패밀리 버튼 (순서: [✏️] -> [✕] -> [+]) */
+        /* 아이콘 패밀리 버튼 (순서: [] -> [✕] -> [+]) */
         .header-action-group { display: flex; align-items: center; gap: 4px; }
         .btn-icon-hdr { width: 24px; height: 24px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid transparent; transition: all 0.15s ease; background: white; line-height: 1; padding: 0 0 1px 0; box-sizing: border-box; }
-        .btn-hdr-edit { color: #059669; border-color: #a7f3d0; background: #ecfdf5; }  /* ✏️ 초록 */
+        .btn-hdr-edit { color: #059669; border-color: #a7f3d0; background: #ecfdf5; }  /* 초록 */
         .btn-hdr-cancel { color: #dc2626; border-color: #fecaca; background: #fef2f2; }/* ✕ 빨강 */
         .btn-hdr-apply { color: #2563eb; border-color: #bfdbfe; background: #eff6ff; }  /* + 파랑 */
         .btn-icon-hdr:active { transform: scale(0.92); }
 
-        /* 🌟 버건디 레드 계열 콤팩트 일괄 저장 플로팅 바 */
+        /* 버건디 레드 계열 콤팩트 일괄 저장 플로팅 바 */
         #floating-save-bar {
             position: sticky;
             top: 10px;
@@ -1321,7 +1321,7 @@
         <input type="text" id="login-name" maxlength="12" placeholder="닉네임 (대/소문자 구분)" />
         <input type="password" id="login-pin" maxlength="8" placeholder="PIN 번호 (4자리)" />
         <button onclick="app.login()">입장하기</button>
-        <button class="btn-outline" onclick="app.openModal('modal-register')">➕ 신규 멤버 가입</button>
+        <button class="btn-outline" onclick="app.openModal('modal-register')">신규 멤버 가입</button>
         <hr style="margin: 20px 0;">
         <button class="btn-accent" onclick="app.openModal('modal-create-gym')">새 체육관 개설</button>
         <div id="login-version-tap" class="app-version-tap">PMEX GYM APP v<span id="login-version-text"></span></div>
@@ -1336,7 +1336,7 @@
                         <h2 id="home-gym-name">체육관 불러오는 중...</h2>
                         <span id="home-gym-code">GYM-CODE</span>
                     </div>
-                    <div style="font-size: 24px; cursor: pointer;" onclick="app.openModal('modal-options')">⚙️</div>
+                    <button type="button" style="width: auto; margin: 0; padding: 6px 12px; font-size: 0.8rem; font-weight: bold; border-radius: 8px; border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.15); color: inherit; cursor: pointer; white-space: nowrap;" onclick="app.openModal('modal-options')">옵션</button>
                 </div>
                 
                 <div class="compact-profile">
@@ -1348,7 +1348,7 @@
                 </div>
 
                 <div class="notice-banner" onclick="app.openNoticeDetailModal()">
-                    <div class="notice-icon">📢</div>
+                    <div class="notice-icon" style="font-size: 12px; font-weight: 800; color: #92400e;">공지</div>
                     <div class="notice-text-wrapper">
                         <div class="notice-marquee" id="home-notice-text">
                             등록된 체육관 공지사항이 없습니다.
@@ -1360,8 +1360,8 @@
             <div id="banner-battle-card" class="battle-widget-card" onclick="app.enterOngoingBattle()">
                 <div id="battle-active-content">
                     <div class="battle-info-header">
-                        <div id="battle-period-text" class="battle-period">📅 -</div>
-                        <div id="battle-title-text" class="battle-title">🔥 진행중인 체육관 배틀</div>
+                        <div id="battle-period-text" class="battle-period">-</div>
+                        <div id="battle-title-text" class="battle-title">진행중인 체육관 배틀</div>
                     </div>
                     <div class="battle-banner-img-box">
                         <img src="./battle/gym_banner.png" class="battle-banner-img" alt="Gym Battle Banner" onerror="this.style.display='none';">
@@ -1370,17 +1370,13 @@
 
                 <div id="battle-inactive-content" style="display:none;">
                     <div class="inactive-sub-text">진행중인 배틀 없음</div>
-                    <div class="inactive-main-text">👥 멤버 전체 로스터</div>
+                    <div class="inactive-main-text">멤버 전체 로스터</div>
                 </div>
             </div>
 
             <div class="widget-row">
-                <div class="widget-half" onclick="app.openEditRosterView()">⚔️ 내 로스터 수정</div>
-                <div class="widget-half" onclick="app.switchView('view-tierlist');">🏆 집단지성 티어리스트</div>
-            </div>
-
-            <div class="widget-row">
-                <div class="widget-half" style="flex: 1 1 100%;" onclick="app.openCandyModal()">🍬 내 사탕 보유 개수 <span id="home-candy-summary" style="font-size: 0.8em; opacity: 0.8;"></span></div>
+                <div class="widget-half" onclick="app.openEditRosterView()">내 로스터 수정</div>
+                <div class="widget-half" onclick="app.switchView('view-tierlist');">집단지성 티어리스트</div>
             </div>
 
         </div>
@@ -1403,7 +1399,7 @@
         
         <select id="roster-filter" onchange="app.renderRosterList()">
             <option value="all">전체 캐릭터 리스트</option>
-            <option value="battle" id="opt-battle" style="display:none; font-weight:bold;">🔥 진행중인 배틀 타입</option>
+            <option value="battle" id="opt-battle" style="display:none; font-weight:bold;">진행중인 배틀 타입</option>
             <option value="Type_Normal">노말 타입</option>
             <option value="Type_Fire">불꽃 타입</option>
             <option value="Type_Water">물 타입</option>
@@ -1425,7 +1421,7 @@
         </select>
 
         <div style="display: flex; gap: 6px; margin-bottom: 6px;">
-            <input type="text" id="roster-char-search" list="roster-char-options" autocomplete="off" placeholder="🔍 보유 캐릭터로 찾기 (이름)" style="flex: 1; margin: 0;" onchange="app.renderRosterList()" oninput="app.onRosterCharSearchInput()">
+            <input type="text" id="roster-char-search" list="roster-char-options" autocomplete="off" placeholder="보유 캐릭터로 찾기 (이름)" style="flex: 1; margin: 0;" onchange="app.renderRosterList()" oninput="app.onRosterCharSearchInput()">
             <select id="roster-level-filter" onchange="app.renderRosterList()" style="width: auto; margin: 0;">
                 <option value="0">모든 레벨</option>
                 <option value="2">2레벨↑</option>
@@ -1460,21 +1456,21 @@
             </div>
 
             <div style="display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0;">
-                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="보스 패시브·라운드 룰·HP">📖 시즌 정보</button>
+                <button type="button" style="padding: 0 8px; height: 30px; width: auto; margin: 6px 0 0 0; font-size: 0.75rem; font-weight: bold; border-radius: 6px; border: none; background: rgba(255,255,255,0.15); color: #fff; white-space: nowrap;" onclick="app.openSeasonInfoModal()" title="보스 패시브·라운드 룰·HP">시즌 정보</button>
                 <button id="btn-refresh-strategy" class="btn-refresh-strategy" style="padding: 6px; height: 30px; width: 30px; display: flex; align-items: center; margin-top: 6px; justify-content: center;" onclick="app.loadStrategyData(true)" title="전략 데이터 새로고침">
                     <img id="refresh-icon" src="./icons/badges/refresh.png" style="width: 30px; height: 30px; display: block; object-fit: contain;" alt="새로고침">
                 </button>
 
                 <div class="ticket-badge-box" style="text-align: right; padding: 4px 8px; margin-bottom: 6px;">
-                    <div style="font-size: 0.85rem;">🎫 남은 티켓: <span id="user-ticket-count" style="color:#ffd166; font-size:0.95rem; font-weight:800;">-</span>장</div>
+                    <div style="font-size: 0.85rem;">남은 티켓: <span id="user-ticket-count" style="color:#ffd166; font-size:0.95rem; font-weight:800;">-</span>장</div>
                     <div style="font-size:0.7rem; color:#cbd5e1; margin-top:1px;">(획득 예정: <span id="user-future-ticket">-</span>장)</div>
                 </div>
             </div>
         </div>
 
         <div id="floating-save-bar">
-            <span>⚠️ 변경사항이 아직 저장되지 않았습니다.</span>
-            <button onclick="app.commitStrategyChanges()">💾 일괄 저장</button>
+            <span>변경사항이 아직 저장되지 않았습니다.</span>
+            <button onclick="app.commitStrategyChanges()">일괄 저장</button>
         </div>
 
         <div id="strategy-accordion-list">
@@ -1485,7 +1481,7 @@
 
         <div class="admin-mode-bar">
             <div id="admin-mode-status-text" style="font-size: 0.78rem; color: #64748b; margin-bottom: 8px;">
-                🔐 관리자 권한이 비활성화되어 있습니다.
+                관리자 권한이 비활성화되어 있습니다.
             </div>
             <button id="btn-admin-mode-toggle" class="btn-admin-toggle" onclick="app.toggleAdminMode()">
                 관리자 모드 전환
@@ -1522,7 +1518,7 @@
 
         <div class="admin-mode-bar">
             <div id="admin-mode-status-text-ticket" style="font-size: 0.78rem; color: #64748b; margin-bottom: 8px;">
-                🔐 관리자 권한이 비활성화되어 있습니다.
+                관리자 권한이 비활성화되어 있습니다.
             </div>
             <button id="btn-admin-mode-toggle-ticket" class="btn-admin-toggle" onclick="app.toggleAdminMode()">
                 관리자 모드 전환
@@ -1537,7 +1533,8 @@
             <span style="font-size:0.75rem; opacity:0.8; display:block; margin-top:2px;">보유 중인 캐릭터 현황 저장</span>
         </div>
         
-        <button class="header-compact-btn" onclick="app.switchView('view-home')">◀ 돌아가기</button>
+        <button class="header-compact-btn" style="gap: 4px; padding: 0 10px;" onclick="app.openCandyModal()" title="사탕 보유 개수 입력"><img src="./icons/candy/Yellow.png" alt="" style="width: 18px; height: 18px; object-fit: contain;">사탕</button>
+        <button class="header-compact-btn" style="margin-left: 6px;" onclick="app.switchView('view-home')">◀ 돌아가기</button>
     </div>
 
     <div id="edit-header-placeholder">
@@ -1588,15 +1585,15 @@
 
 <div id="modal-options" class="modal-overlay" onclick="app.closeModal('modal-options')">
     <div class="modal-content" onclick="event.stopPropagation()">
-        <div class="options-title-row"><h3>⚙️ 옵션메뉴</h3><span id="options-owner-tap-area" aria-hidden="true"></span></div>
+        <div class="options-title-row"><h3>옵션메뉴</h3><span id="options-owner-tap-area" aria-hidden="true"></span></div>
         <button onclick="app.openScoreHistoryModal()">역대 점수컷 보기</button>
-        <button onclick="app.openProfileModal();">👤 프로필 수정</button>
-        <button onclick="app.openModal('modal-reset-pin'); app.closeModal('modal-options');">🔑 PIN 재설정</button>
-        <button onclick="app.openModal('modal-transfer-gym'); app.closeModal('modal-options');">✈️ 다른 체육관으로 이전</button>
-        <button class="btn-outline" onclick="app.leaveGym()" style="color: #e74c3c; border-color: #e74c3c;">🚪 체육관 탈퇴</button>
+        <button onclick="app.openProfileModal();">프로필 수정</button>
+        <button onclick="app.openModal('modal-reset-pin'); app.closeModal('modal-options');">PIN 재설정</button>
+        <button onclick="app.openModal('modal-transfer-gym'); app.closeModal('modal-options');">다른 체육관으로 이전</button>
+        <button class="btn-outline" onclick="app.leaveGym()" style="color: #e74c3c; border-color: #e74c3c;">체육관 탈퇴</button>
         <hr style="margin: 15px 0;">
         <button onclick="app.logout()">로그아웃 (메인 화면으로)</button>
-        <button class="btn-accent" onclick="app.openAdminAuthModal(); app.closeModal('modal-options');" style="background: #8e44ad;">🛠️ 관리자 메뉴</button>
+        <button class="btn-accent" onclick="app.openAdminAuthModal(); app.closeModal('modal-options');" style="background: #8e44ad;">관리자 메뉴</button>
         <div id="sync-info" role="status"></div>
         <div id="sync-status" role="status">동기화 대기</div>
         <button class="btn-outline" style="margin-top: 10px;" onclick="app.closeModal('modal-options')">닫기</button>
@@ -1605,10 +1602,10 @@
 
 <div id="modal-edit-profile" class="modal-overlay">
     <div class="modal-content">
-        <h3>👤 프로필 수정</h3>
+        <h3>프로필 수정</h3>
         <input type="text" id="edit-profile-name" maxlength="12" placeholder="새로운 닉네임 입력">
         
-        <input type="text" id="edit-profile-search" maxlength="20" placeholder="🔍 대표 캐릭터 설정 (검색)" onkeyup="app.filterProfileChars()" style="margin-bottom: 5px;">
+        <input type="text" id="edit-profile-search" maxlength="20" placeholder="대표 캐릭터 설정 (검색)" onkeyup="app.filterProfileChars()" style="margin-bottom: 5px;">
         <select id="edit-profile-rep" size="5" style="margin-bottom: 15px; width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 8px; max-height: 140px; overflow-y: auto;">
             </select>
 
@@ -1619,7 +1616,7 @@
 
 <div id="modal-reset-pin" class="modal-overlay">
     <div class="modal-content">
-        <h3>🔑 PIN 재설정</h3>
+        <h3>PIN 재설정</h3>
         <input type="password" id="reset-pin-old" maxlength="8" placeholder="현재 PIN 번호">
         <input type="password" id="reset-pin-new" maxlength="8" placeholder="새 PIN 번호 (4자리)">
         <button onclick="app.submitResetPin()">변경하기</button>
@@ -1629,7 +1626,7 @@
 
 <div id="modal-transfer-gym" class="modal-overlay">
     <div class="modal-content">
-        <h3>✈️ 체육관 이전</h3>
+        <h3>체육관 이전</h3>
         <input type="text" id="transfer-gym-code" maxlength="10" placeholder="이동할 체육관 코드">
         <button onclick="app.submitTransferGym()">이전하기</button>
         <button class="btn-outline" onclick="app.closeModal('modal-transfer-gym')">취소</button>
@@ -1638,7 +1635,7 @@
 
 <div id="modal-admin" class="modal-overlay">
     <div class="modal-content">
-        <h3>🛠️ 관리자 메뉴</h3>
+        <h3>관리자 메뉴</h3>
         <p style="font-size: 13px; color: gray; margin-bottom: 15px;">추후 업데이트 예정입니다.</p>
         <button class="btn-outline" onclick="app.closeModal('modal-admin')">닫기</button>
     </div>
@@ -1649,14 +1646,14 @@
 
 <div id="modal-notice-detail" class="modal-overlay" onclick="app.closeModal('modal-notice-detail')">
     <div class="modal-content" onclick="event.stopPropagation()" style="width: 90%; max-width: 500px; height: 85vh; display: flex; flex-direction: column;">
-        <h3 style="margin-bottom: 10px; flex-shrink: 0;">📢 체육관 공지사항</h3>
+        <h3 style="margin-bottom: 10px; flex-shrink: 0;">체육관 공지사항</h3>
         
         <div id="notice-detail-content" style="flex-shrink: 0; min-height: 60px; max-height: 25%; overflow-y: auto; padding: 12px; background: #fff3cd; color: #856404; border-radius: 8px; line-height: 1.5; text-align: left; font-size: 14px; word-break: break-all;">
             등록된 공지사항이 없습니다.
         </div>
 
         <div class="opinion-section" style="flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; margin-top: 10px; padding-top: 10px;">
-            <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--primary); flex-shrink: 0;">💬 멤버 자유 의견</h4>
+            <h4 style="font-size: 14px; margin-bottom: 8px; color: var(--primary); flex-shrink: 0;">멤버 자유 의견</h4>
             
             <div id="notice-opinions-container" class="opinion-list-container" style="flex-grow: 1; overflow-y: auto; max-height: none; padding-right: 5px;">
                 <div style="font-size: 12px; color: #888; text-align: center; padding: 10px 0;">작성된 의견이 없습니다.</div>
@@ -1677,7 +1674,7 @@
 
 <div id="modal-kick-member" class="modal-overlay hidden">
     <div class="modal-content">
-        <h3 style="margin-bottom: 15px; text-align: center; color: #e74c3c;">🚫 멤버 강퇴 관리</h3>
+        <h3 style="margin-bottom: 15px; text-align: center; color: #e74c3c;">멤버 강퇴 관리</h3>
         <p style="font-size: 14px; margin-bottom: 15px; color: #666; text-align: center; word-break: keep-all;">
             강퇴할 멤버를 선택하세요.<br>멤버의 데이터는 보존되며 무소속(GYM-0000) 처리됩니다.
         </p>
@@ -1694,7 +1691,7 @@
 
 <div id="modal-admin-auth" class="modal-overlay">
     <div class="modal-content" style="text-align: center;">
-        <h3 style="margin-bottom: 10px;">🔒 관리자 인증</h3>
+        <h3 style="margin-bottom: 10px;">관리자 인증</h3>
         <p style="font-size: 13px; color: gray; margin-bottom: 15px;">체육관 관리자 PIN 번호를 입력해주세요.</p>
         
         <input type="password" id="input-admin-pin" maxlength="16" autocomplete="off" placeholder="관리자 PIN" style="text-align: center; font-size: 16px; letter-spacing: 2px;">
@@ -1708,16 +1705,16 @@
 
 <div id="modal-admin-menu" class="modal-overlay">
     <div class="modal-content">
-        <h3 style="margin-bottom: 15px; text-align: center;">⚙️ 체육관 관리자 메뉴</h3>
+        <h3 style="margin-bottom: 15px; text-align: center;">체육관 관리자 메뉴</h3>
         
         <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
-            <button class="btn-accent" style="padding: 12px;" onclick="app.openNoticeEditorFromMenu()">📢 공지사항 작성 / 수정</button>
+            <button class="btn-accent" style="padding: 12px;" onclick="app.openNoticeEditorFromMenu()">공지사항 작성 / 수정</button>
             
-            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openRenameGymModal()">✏️ 체육관 이름 변경</button>
-            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openMemberPinResetModal()">🔑 유저 PIN 초기화</button>
-            <button class="btn-outline" style="padding: 12px;" onclick="app.openAdminPinModal()">🛡️ 관리자 PIN 변경</button>
-            <button class="btn-outline" style="padding: 12px;" onclick="app.reissueGymCode()">🔄 체육관 코드 재발급</button>
-            <button type="button" class="btn-outline" style="padding: 12px; color: #e74c3c; border-color: #e74c3c;" onclick="app.openKickMemberModal()">🚫 멤버 강퇴 관리</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openRenameGymModal()">체육관 이름 변경</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openMemberPinResetModal()">유저 PIN 초기화</button>
+            <button class="btn-outline" style="padding: 12px;" onclick="app.openAdminPinModal()">관리자 PIN 변경</button>
+            <button class="btn-outline" style="padding: 12px;" onclick="app.reissueGymCode()">체육관 코드 재발급</button>
+            <button type="button" class="btn-outline" style="padding: 12px; color: #e74c3c; border-color: #e74c3c;" onclick="app.openKickMemberModal()">멤버 강퇴 관리</button>
         </div>
 
         <button class="btn-outline" onclick="app.closeModal('modal-admin-menu')">닫기</button>
@@ -1726,16 +1723,16 @@
 
 <div id="modal-create-success" class="modal-overlay">
     <div class="modal-content" style="text-align: center;">
-        <h3 style="margin-bottom: 5px;">🎉 체육관 개설 완료!</h3>
+        <h3 style="margin-bottom: 5px;">체육관 개설 완료!</h3>
         <p style="font-size: 14px; color: gray;">아래 체육관 코드를 확인해주세요.</p>
         
         <div style="display: flex; justify-content: center; align-items: center; gap: 10px; margin: 20px 0; background: #f8f9fa; padding: 15px; border-radius: 12px; border: 2px dashed var(--primary);">
             <span id="success-gym-code" style="font-size: 28px; font-weight: 900; color: var(--accent); letter-spacing: 2px;">GYM-0000</span>
-            <button class="btn-outline" style="width: auto; padding: 8px 12px; margin: 0; font-size: 13px;" onclick="app.copyGymCode()">📋 복사</button>
+            <button class="btn-outline" style="width: auto; padding: 8px 12px; margin: 0; font-size: 13px;" onclick="app.copyGymCode()">복사</button>
         </div>
 
         <div style="background: #fff3cd; color: #856404; padding: 12px; border-radius: 8px; font-size: 13px; font-weight: bold; margin-bottom: 20px; line-height: 1.5; text-align: left;">
-            ⚠️ 주의사항: 체육관 코드는 다시 발급받을 수 없습니다.<br>
+            주의사항: 체육관 코드는 다시 발급받을 수 없습니다.<br>
             반드시 따로 저장하여 분실하지 않도록 주의해 주세요!
         </div>
 
@@ -1746,16 +1743,16 @@
 
 <div id="modal-reissue-success" class="modal-overlay hidden">
     <div class="modal-content" style="text-align: center;">
-        <h3 style="margin-bottom: 5px;">🔄 체육관 코드 재발급 완료!</h3>
+        <h3 style="margin-bottom: 5px;">체육관 코드 재발급 완료!</h3>
         <p style="font-size: 14px; color: gray;">새로운 체육관 코드를 멤버들에게 공유해주세요.</p>
         
         <div style="display: flex; justify-content: center; align-items: center; gap: 10px; margin: 20px 0; background: #f8f9fa; padding: 15px; border-radius: 12px; border: 2px dashed var(--primary);">
             <span id="reissue-gym-code" style="font-size: 28px; font-weight: 900; color: var(--accent); letter-spacing: 2px;">GYM-0000</span>
-            <button type="button" class="btn-outline" style="width: auto; padding: 8px 12px; margin: 0; font-size: 13px;" onclick="app.copyReissuedGymCode()">📋 복사</button>
+            <button type="button" class="btn-outline" style="width: auto; padding: 8px 12px; margin: 0; font-size: 13px;" onclick="app.copyReissuedGymCode()">복사</button>
         </div>
 
         <div style="background: #fff3cd; color: #856404; padding: 12px; border-radius: 8px; font-size: 13px; font-weight: bold; margin-bottom: 20px; line-height: 1.5; text-align: left;">
-            ⚠️ 주의사항: 기존 코드는 즉시 파기되어 더 이상 사용할 수 없습니다.<br>
+            주의사항: 기존 코드는 즉시 파기되어 더 이상 사용할 수 없습니다.<br>
             반드시 체육관 멤버들에게 새로운 코드를 전달하여 접속하게 해주세요!
         </div>
 
@@ -1825,7 +1822,7 @@
 
 <div id="modal-admin-notice" class="modal-overlay">
     <div class="modal-content">
-        <h3 style="margin-bottom: 15px;">📢 공지사항 작성 (관리자)</h3>
+        <h3 style="margin-bottom: 15px;">공지사항 작성 (관리자)</h3>
         
         <div style="display: flex; gap: 5px; margin-bottom: 10px;">
             <button type="button" class="btn-outline" style="width: auto; padding: 6px 12px; margin: 0; font-weight: bold; color: #333; border-color: #333;" onclick="document.execCommand('bold', false, null);">B (굵게)</button>
@@ -1843,7 +1840,7 @@
 </div>
 
 <div id="modal-admin-pin" class="modal-overlay hidden"> <div class="modal-content">
-        <h3>🛡️ 체육관 관리자 PIN 변경</h3>
+        <h3>체육관 관리자 PIN 변경</h3>
         <p style="font-size: 0.9em; color: #666; margin-bottom: 15px;">새로운 관리자 PIN을 입력해 주세요.</p>
         
         <div>
@@ -1858,7 +1855,7 @@
 </div>
 
 <div id="modal-rename-gym" class="modal-overlay hidden"> <div class="modal-content">
-        <h3>✏️ 체육관 이름 변경</h3>
+        <h3>체육관 이름 변경</h3>
         <p style="font-size: 0.9em; color: #666; margin-bottom: 15px;">새 체육관 이름을 입력해 주세요. (1~12자)</p>
         <input type="text" id="rename-gym-input" maxlength="12" autocomplete="off" placeholder="새 체육관 이름" style="width: 100%; margin-bottom: 20px;">
         <div style="display: flex; gap: 10px;">
@@ -1869,7 +1866,7 @@
 </div>
 
 <div id="modal-member-pin-reset" class="modal-overlay hidden"> <div class="modal-content">
-        <h3>🔑 유저 PIN 초기화</h3>
+        <h3>유저 PIN 초기화</h3>
         <p style="font-size: 0.9em; color: #666; margin-bottom: 15px; word-break: keep-all;">PIN을 잊은 멤버를 고르고 새 PIN을 정해 주세요.<br>해당 멤버는 모든 기기에서 로그아웃되고, 새 PIN으로 다시 로그인해야 합니다.</p>
         <select id="member-pin-reset-select" class="input-field" style="margin-bottom: 12px; width: 100%; text-align: center;"></select>
         <input type="text" id="member-pin-reset-input" maxlength="16" autocomplete="off" placeholder="새 PIN (4자리 이상)" style="width: 100%; margin-bottom: 20px;">
@@ -1882,21 +1879,21 @@
 
 <div id="modal-admin-strategy" class="modal-overlay" onclick="app.closeModal('modal-admin-strategy')">
     <div class="modal-content" onclick="event.stopPropagation()">
-        <h3 style="margin-bottom: 5px; color:#ef4444;">🚨 관리자 권한 개입</h3>
+        <h3 style="margin-bottom: 5px; color:#ef4444;">관리자 권한 개입</h3>
         <p id="admin-target-desc" style="font-size:13px; color:gray; margin-bottom: 15px;">대상: 유저 닉네임</p>
         
         <div style="background:#fef2f2; padding:12px; border-radius:8px; margin-bottom:15px;">
             <p style="font-size:13px; font-weight:bold; color:#b91c1c; margin:0;">인증된 체육관 관리자 권한으로 처리합니다.</p>
         </div>
 
-        <button class="btn-outline" style="color:#ef4444; border-color:#ef4444;" onclick="app.adminForceCancelPosition()">🗑️ 해당 유저 포지션 강제 취소</button>
+        <button class="btn-outline" style="color:#ef4444; border-color:#ef4444;" onclick="app.adminForceCancelPosition()">해당 유저 포지션 강제 취소</button>
         <button class="btn-outline" style="margin-top: 10px;" onclick="app.closeModal('modal-admin-strategy')">닫기</button>
     </div>
 </div>
 
 <div id="modal-member-char-detail" class="modal-overlay" onclick="app.closeModal('modal-member-char-detail')">
     <div class="modal-content" onclick="event.stopPropagation()" style="max-width: 450px;">
-        <h3 id="char-detail-title" style="margin-bottom: 10px; color:#1e293b;">📋 보유 캐릭터 상세</h3>
+        <h3 id="char-detail-title" style="margin-bottom: 10px; color:#1e293b;">보유 캐릭터 상세</h3>
         <p id="char-detail-sub" style="font-size: 0.8rem; color:#64748b; margin-bottom: 15px;">해당 타입 보유 현황</p>
         
         <div id="char-detail-list" style="display: flex; flex-wrap: wrap; gap: 8px; max-height: 300px; overflow-y: auto; padding: 5px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 15px;">
@@ -2085,7 +2082,7 @@
 
 <div id="modal-candy" class="modal-overlay" onclick="app.closeModal('modal-candy')">
     <div class="modal-content" style="max-width: 380px; max-height: 85vh; overflow-y: auto;" onclick="event.stopPropagation()">
-        <h3 style="margin-bottom: 4px;">🍬 내 사탕 보유 개수</h3>
+        <h3 style="margin-bottom: 4px;">내 사탕 보유 개수</h3>
         <p style="font-size: 12px; color: #888; margin-bottom: 10px;">체육관 멤버들이 멤버 탭에서 볼 수 있어요.</p>
         <div id="candy-input-list"></div>
         <div style="display: flex; gap: 10px; margin-top: 14px;">
@@ -2098,7 +2095,7 @@
 <div id="modal-season-info" class="modal-overlay" onclick="app.closeModal('modal-season-info')">
     <div class="modal-content" style="max-width: 440px; width: 92%; max-height: 85vh; overflow-y: auto; padding: 18px; background: #1e293b; color: white; text-align: left;" onclick="event.stopPropagation()">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 2px solid #334155; padding-bottom: 10px;">
-            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">📖 시즌 정보</h3>
+            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">시즌 정보</h3>
             <button type="button" style="background:#ef4444; color:white; width: 26px; height: 26px; border:none; border-radius:4px; font-weight:bold; cursor:pointer; padding:0; margin:0;" onclick="app.closeModal('modal-season-info')">✕</button>
         </div>
         <div id="season-info-body" style="display: flex; flex-direction: column; gap: 10px; font-size: 0.85rem;"></div>
@@ -2350,7 +2347,7 @@ const app = {
         const targetView = document.getElementById(viewId);
         if (targetView) targetView.classList.add('active');
 
-        // 🌟 탭 제어 관련 코드는 전부 삭제되었습니다! (Step 1의 CSS가 다 알아서 해줌)
+        // 탭 제어 관련 코드는 전부 삭제되었습니다! (Step 1의 CSS가 다 알아서 해줌)
 
         if (viewId === 'view-strategy') {           
             this.loadStrategyView();
@@ -2762,9 +2759,9 @@ const app = {
                 if (['ADMIN_AUTH_REQUIRED', 'ADMIN_SCOPE_INVALID'].includes(response.errorCode) && adminEpoch === this.adminAuthEpoch && adminToken === this.adminToken) {
                     this.clearAdminAuthentication(); this.updateAdminModeUI();
                 }
-                if (authError) { alert(`⚠️ ${response.message}\n인증 코드: ${response.errorCode}${response.data && response.data.authFailure ? "/" + response.data.authFailure : ""}${response.requestId ? "\n문의 코드: " + response.requestId : ""}`); this.logout(false); return null; }
+                if (authError) { alert(`${response.message}\n인증 코드: ${response.errorCode}${response.data && response.data.authFailure ? "/" + response.data.authFailure : ""}${response.requestId ? "\n문의 코드: " + response.requestId : ""}`); this.logout(false); return null; }
                 const missing = response.data && (response.data.gymNotFound || response.data.isGymNotFound);
-                if (missing) { alert(`⚠️ ${response.message}`); this.logout(false); return null; }
+                if (missing) { alert(`${response.message}`); this.logout(false); return null; }
                 alert(`오류: ${response.message}${response.requestId ? `\n문의 코드: ${response.requestId}` : ''}`);
                 if (isMutation) this.setSyncStatus('error', '서버 저장 실패');
                 return null;
@@ -3036,7 +3033,7 @@ const app = {
         const searchElement = document.getElementById('edit-profile-search');
         if (!searchElement) return;
         
-        // 💡 아이폰 자음/모음 분리 입력 시에도 검색되도록 정규식 활용 및 공백 제거
+        // 아이폰 자음/모음 분리 입력 시에도 검색되도록 정규식 활용 및 공백 제거
         const keyword = searchElement.value.replace(/\s+/g, '').toLowerCase();
         const select = document.getElementById('edit-profile-rep');
         if (!select) return;
@@ -3121,7 +3118,7 @@ const app = {
         const res = await this.api('leaveGym', {});
 
         if(res) {
-            alert("🚪 체육관 탈퇴 처리가 완료되었습니다.\n\n향후 본인 데이터(로스터)에 접속하기 위한 체육관 코드는 [GYM-0000] 입니다.");
+            alert("체육관 탈퇴 처리가 완료되었습니다.\n\n향후 본인 데이터(로스터)에 접속하기 위한 체육관 코드는 [GYM-0000] 입니다.");
             this.logout();
         }
     },
@@ -3141,7 +3138,7 @@ const app = {
     },
 
     // ==========================================
-    // 🚫 [관리자] 멤버 강퇴 기능 (튕김 방지 완벽 처리)
+    // [관리자] 멤버 강퇴 기능 (튕김 방지 완벽 처리)
     // ==========================================
     openKickMemberModal() {
         // 1. 기존 모달 닫기 (PIN 변경 코드와 완벽히 동일한 위치!)
@@ -3217,7 +3214,7 @@ const app = {
                 }));
             });
             this.writeGymCache();
-            alert(`🚫 [${targetUserName}] 멤버가 체육관에서 강퇴 처리되었습니다.`);
+            alert(`[${targetUserName}] 멤버가 체육관에서 강퇴 처리되었습니다.`);
             this.closeModal('modal-kick-member');
             this.renderHomeUI();
             this.renderRosterList();
@@ -3379,7 +3376,7 @@ const app = {
         this.writeGymCache();
         this.closeModal('modal-vote');
         this.renderTierList();
-        this.showToast("☁️✅ 투표 결과가 서버에 동기화되었습니다!");
+        this.showToast("투표 결과가 서버에 동기화되었습니다!");
     },
 
     // [신규] 프리셋 선택 시 점수 입력창에 자동 반영
@@ -3420,7 +3417,7 @@ const app = {
             // 수동 갱신 시: 이미 로딩중이거나 3초가 안 지났으면 컷
             if (this.isTierLoading || (this.lastManualRefresh && now - this.lastManualRefresh < 3000)) {
                 if (typeof this.showToast === 'function') {
-                    this.showToast("⏳ 갱신 중입니다. 잠시 후 다시 시도해주세요.");
+                    this.showToast("갱신 중입니다. 잠시 후 다시 시도해주세요.");
                 }
                 return;
             }
@@ -3457,12 +3454,12 @@ const app = {
                         this.writeGymCache();
                     }
                 }
-                if (isManual) this.showToast(res.notModified ? "✅ 이미 최신 티어리스트입니다." : "✅ 최신 티어리스트를 불러왔습니다.");
+                if (isManual) this.showToast(res.notModified ? "이미 최신 티어리스트입니다." : "최신 티어리스트를 불러왔습니다.");
             }
         } catch (error) {
             console.error("티어리스트 로드 실패:", error);
             if (typeof this.showToast === 'function') {
-                this.showToast("❌ 서버 접속 불안정: 최신 티어를 불러오지 못했습니다.");
+                this.showToast("서버 접속 불안정: 최신 티어를 불러오지 못했습니다.");
             }
         } finally {
             this.isTierLoading = false;
@@ -3741,7 +3738,7 @@ const app = {
 
         // 통신 실패 시 처리
         if (!res) {
-            if (cachedGymData) this.showToast("⚠️ 오프라인 데이터로 실행 중입니다.");
+            if (cachedGymData) this.showToast("오프라인 데이터로 실행 중입니다.");
             return;
         }
 
@@ -3809,12 +3806,12 @@ const app = {
             this.replayPendingStrategyActions();
             this.writeGymCache();
 
-            // 💡 [핵심 1] 현재 활성화된 화면(View)의 ID와 스크롤 위치(Y좌표) 캡처
+            // [핵심 1] 현재 활성화된 화면(View)의 ID와 스크롤 위치(Y좌표) 캡처
             const activeView = document.querySelector('.view.active');
             const activeViewId = activeView ? activeView.id : 'view-home';
             const currentScrollY = window.scrollY;
 
-            // 💡 [핵심 2] 현재 보고 있는 화면만 조용히 다시 그리기
+            // [핵심 2] 현재 보고 있는 화면만 조용히 다시 그리기
             if (activeViewId === 'view-edit-roster') {
                 if (typeof this.renderEditRosterList === 'function') this.renderEditRosterList();
             } 
@@ -3825,7 +3822,7 @@ const app = {
                 if (typeof this.renderHomeUI === 'function') this.renderHomeUI();
             }
 
-            // 💡 [핵심 3] 렌더링 직후(0.01초 뒤), 원래 보던 화면과 스크롤 위치로 강제 고정!
+            // [핵심 3] 렌더링 직후(0.01초 뒤), 원래 보던 화면과 스크롤 위치로 강제 고정!
             setTimeout(() => {
                 const currentActive = document.querySelector('.view.active');
                 if (currentActive && currentActive.id !== activeViewId) {
@@ -3903,7 +3900,7 @@ const app = {
             }
         }
 
-        // 💡 페이징 세팅 (필터링된 결과물 기준)
+        // 페이징 세팅 (필터링된 결과물 기준)
         this.editRosterFilteredChars = filteredCharCodes; 
         
         // 검색/필터를 건드리면 무조건 1페이지로 돌아가도록 리셋
@@ -4027,7 +4024,7 @@ const app = {
         }
     },
 
-    // 2. 💡 [신규] 페이징 버튼 눌렀을 때 작동하는 함수
+    // 2. [신규] 페이징 버튼 눌렀을 때 작동하는 함수
     changeEditPage(direction) {
         let newPage = this.editRosterCurrentPage + direction;
         if (newPage < 1) newPage = 1;
@@ -4338,7 +4335,7 @@ const app = {
         if (!owned.length) {
             const empty = document.createElement('span');
             empty.style.cssText = 'font-size:12px; color:#94a3b8;';
-            empty.textContent = '🍬 등록된 사탕 정보가 없습니다.';
+            empty.textContent = '등록된 사탕 정보가 없습니다.';
             target.appendChild(empty);
             return;
         }
@@ -4419,7 +4416,7 @@ const app = {
         if (res.dataVersion !== undefined) this.dataVersion = null;
         this.updateHomeCandySummary();
         this.closeModal('modal-candy');
-        this.showToast ? this.showToast('🍬 사탕 개수를 저장했어요.') : alert('사탕 개수를 저장했어요.');
+        this.showToast ? this.showToast('사탕 개수를 저장했어요.') : alert('사탕 개수를 저장했어요.');
     },
 
     async submitCreateGym() {
@@ -4480,7 +4477,7 @@ const app = {
 
         if(res) {
             if (res.isFull) {
-                alert("⚠️ 해당 체육관의 정원(20명)이 가득 차서 무소속으로 등록되었습니다.\n\n나중에 접속하실 때 사용할 체육관 코드는 [GYM-0000] 입니다.");
+                alert("해당 체육관의 정원(20명)이 가득 차서 무소속으로 등록되었습니다.\n\n나중에 접속하실 때 사용할 체육관 코드는 [GYM-0000] 입니다.");
             }
             this.session = {
                 userId: res.userId, gymCode: res.gymCode, name: res.name,
@@ -4694,7 +4691,7 @@ const app = {
 
                     // 삭제 버튼 (터치 영역 최소화 적용)
                     const deleteBtn = document.createElement('button');
-                    deleteBtn.innerHTML = "✖";
+                    deleteBtn.innerHTML = "✕";
                     deleteBtn.style.background = "transparent";
                     deleteBtn.style.border = "none";
                     deleteBtn.style.cursor = "pointer";
@@ -4762,7 +4759,7 @@ const app = {
 
         const res = await this.api('submitOpinion', { opinion });
         if (res) {
-            if (this.showToast) this.showToast("✅ 의견이 등록되었습니다.");
+            if (this.showToast) this.showToast("의견이 등록되었습니다.");
             
             const savedOpinion = res.opinion || opinion;
             if (this.gymData.currentUser) this.gymData.currentUser.opinion = savedOpinion;
@@ -4785,7 +4782,7 @@ const app = {
         const res = await this.api('deleteOpinion', { targetUserId });
         
         if (res) {
-            if (this.showToast) this.showToast("🗑️ 의견이 삭제되었습니다.");
+            if (this.showToast) this.showToast("의견이 삭제되었습니다.");
             
             // 로컬 데이터 즉시 업데이트 (화면 깜빡임 없이 지우기)
             if (isMine && this.gymData.currentUser) {
@@ -4817,7 +4814,7 @@ const app = {
 
         const res = await this.api('updateNotice', { noticeSegments });
         if (res) {
-            if (this.showToast) this.showToast("📢 공지사항이 등록되었습니다.");
+            if (this.showToast) this.showToast("공지사항이 등록되었습니다.");
             this.gymData.notice = res.notice || noticeSegments;
             this.dataVersion = null;
             this.writeGymCache();
@@ -4918,7 +4915,7 @@ const app = {
         }
         const nameEl = document.getElementById('home-gym-name');
         if (nameEl) nameEl.innerText = name;
-        alert("✏️ 체육관 이름이 변경되었습니다.");
+        alert("체육관 이름이 변경되었습니다.");
         this.closeModal('modal-rename-gym');
     },
 
@@ -4955,7 +4952,7 @@ const app = {
         if (!confirm(`[${targetName}] 멤버의 PIN을 새 PIN으로 바꿀까요?\n해당 멤버는 모든 기기에서 로그아웃됩니다.`)) return;
         const res = await this.api('adminResetMemberPin', { targetUserId, newPin });
         if (!res) return;
-        alert(`🔑 [${targetName}] 멤버의 PIN이 초기화되었습니다.\n새 PIN을 멤버에게 직접 전달해 주세요.`);
+        alert(`[${targetName}] 멤버의 PIN이 초기화되었습니다.\n새 PIN을 멤버에게 직접 전달해 주세요.`);
         this.closeModal('modal-member-pin-reset');
     },
 
@@ -4986,16 +4983,16 @@ const app = {
         // 서버로 PIN 변경 요청
         const res = await this.api('changeAdminPin', payload);
         if (res) {
-            alert("🎉 체육관 관리자 PIN이 성공적으로 변경되었습니다!");
+            alert("체육관 관리자 PIN이 성공적으로 변경되었습니다!");
             this.closeModal('modal-admin-pin');
         }
     },
 
     // ==========================================
-    // 🔄 [관리자] 체육관 코드 재발급 기능 (팝업 연동)
+    // [관리자] 체육관 코드 재발급 기능 (팝업 연동)
     // ==========================================
     async reissueGymCode() {
-        if (!confirm("⚠️ 정말 체육관 코드를 재발급하시겠습니까?\n\n기존 체육관 코드는 더 이상 사용할 수 없게 되며, 소속 멤버 전원의 코드가 일괄 변경됩니다.")) {
+        if (!confirm("정말 체육관 코드를 재발급하시겠습니까?\n\n기존 체육관 코드는 더 이상 사용할 수 없게 되며, 소속 멤버 전원의 코드가 일괄 변경됩니다.")) {
             return;
         }
 
@@ -5030,7 +5027,7 @@ const app = {
     copyReissuedGymCode() {
         const codeText = document.getElementById('reissue-gym-code').innerText;
         navigator.clipboard.writeText(codeText).then(() => {
-            alert(`📋 새로운 체육관 코드 [ ${codeText} ] 가 복사되었습니다!`);
+            alert(`새로운 체육관 코드 [ ${codeText} ] 가 복사되었습니다!`);
         }).catch(err => {
             alert("복사에 실패했습니다. 코드를 직접 선택하여 복사해 주세요.");
         });
@@ -5107,7 +5104,7 @@ const app = {
             if (!this.serverBattleRulesAt) this.battleConfig = this.sanitizeBattleConfig({});
         }
 
-        // 🌟 [추가된 로직] 배틀 상태에 따라 Body에 클래스 탈부착 (CSS와 연동)
+        // [추가된 로직] 배틀 상태에 따라 Body에 클래스 탈부착 (CSS와 연동)
         if (this.battleConfig && this.battleConfig.isActive) {
             document.body.classList.remove('battle-inactive'); // 활성화: 클래스 제거 (탭 보임)
         } else {
@@ -5472,12 +5469,12 @@ const app = {
             const res = await this.api('getStrategyData', payload, isManual);
             if (res && requestEpoch === this.strategyEpoch && requestCacheEpoch === this.cacheEpoch && sessionKey === this.gymCacheKey()) {
                 this.applyStrategyResponse(res, { discardActions });
-                if (isManual) this.showToast(res.notModified ? '✅ 이미 최신 전략 데이터입니다.' : '✅ 최신 전략 데이터를 불러왔습니다.');
+                if (isManual) this.showToast(res.notModified ? '이미 최신 전략 데이터입니다.' : '최신 전략 데이터를 불러왔습니다.');
             }
         } catch (error) {
             console.warn("전략 데이터 로드 실패:", error);
             if (isManual && typeof this.showToast === 'function') {
-                this.showToast("❌ 서버 접속 불안정: 데이터를 불러오지 못했습니다.");
+                this.showToast("서버 접속 불안정: 데이터를 불러오지 못했습니다.");
             }
         } finally {
             this.isStrategyLoading = false;
@@ -5560,7 +5557,7 @@ const app = {
         // 라운드 선택 드롭다운 UI 최신화
         this.renderRoundSelector();
 
-        // 🔥 [Part 5] 정적 JSON 한계 극복: 백엔드 데이터 기반 동적 최신 라운드 산출 로직
+        // [Part 5] 정적 JSON 한계 극복: 백엔드 데이터 기반 동적 최신 라운드 산출 로직
         const actualCurrentRound = this.getActualCurrentRound(); // 새로 만든 헬퍼 함수 호출
         
         // 실제 현재 진행 라운드와 유저가 선택해서 보고 있는 라운드 구분
@@ -5572,7 +5569,7 @@ const app = {
 
         let html = '';
 
-        // 🔥 [2중 안전장치] 현재 화면에 띄워진 라운드의 8개 보스가 모두 0%인지 검사
+        // [2중 안전장치] 현재 화면에 띄워진 라운드의 8개 보스가 모두 0%인지 검사
         let deadBossCount = 0;
         types.forEach(tk => {
             if (roundStrategy[tk] && roundStrategy[tk].bossHP) {
@@ -5581,7 +5578,7 @@ const app = {
             }
         });
 
-        // 🔥 [조건 수정] 현재 뷰잉 라운드가 "실제 진행 라운드"와 일치할 때만 배너 노출! (과거 라운드에는 안 뜸)
+        // [조건 수정] 현재 뷰잉 라운드가 "실제 진행 라운드"와 일치할 때만 배너 노출! (과거 라운드에는 안 뜸)
         if (displayRound === actualCurrentRound && (deadBossCount >= types.length || roundStrategy.isRoundAllCleared)) {
             const nextRoundNum = Math.min(20, displayRound + 1);
             const nextActionHtml = displayRound < 20 ? `
@@ -5591,7 +5588,7 @@ const app = {
                 </button>` : `<div style="font-size: 0.78rem; color: #ecfdf5;">최종 라운드가 완료되었습니다.</div>`;
             html += `
                 <div style="background: linear-gradient(135deg, #059669, #10b981); color: white; padding: 15px; border-radius: 12px; margin-bottom: 15px; text-align: center; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
-                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">🎉 ${this.roundLabel(displayRound)} 완파 (ALL CLEAR)</div>
+                    <div style="font-size: 1.1rem; font-weight: 900; margin-bottom: 4px;">${this.roundLabel(displayRound)} 완파 (ALL CLEAR)</div>
                     ${nextActionHtml}
                 </div>
             `;
@@ -5601,11 +5598,11 @@ const app = {
             const typeData = roundStrategy[typeKey] || {};
             const bossHpArr = typeData.bossHP || typeData.boss || [100, 100, 100];
             
-            // 🔥 수정됨: 총합을 먼저 구하고, 체력 표기용 평균을 별도로 계산
+            // 수정됨: 총합을 먼저 구하고, 체력 표기용 평균을 별도로 계산
             const totalHp = bossHpArr[0] + bossHpArr[1] + bossHpArr[2];
             const avgHp = Math.round(totalHp / 3);
             
-            // 🔥 수정됨: 평균이 아니라 총합이 정확히 0일 때만 클리어 처리!
+            // 수정됨: 평균이 아니라 총합이 정확히 0일 때만 클리어 처리!
             const isCleared = (totalHp === 0);
             
             let hpColor = '#10b981';
@@ -5615,11 +5612,11 @@ const app = {
                 else if (avgHp <= 50) hpColor = '#d97706';
             }
 
-            let topBadgeHtml = typeData.hasConflict ? `<span class="badge-status badge-conflict">⚠️ 경합중</span>` : '';
+            let topBadgeHtml = typeData.hasConflict ? `<span class="badge-status badge-conflict">경합중</span>` : '';
             let midBadgeHtml = '';
             if (!isCleared) {
-                if (typeData.hasOrderDone) midBadgeHtml = `<span class="badge-status badge-condense" style="background:#059669; color:#fff;">✅ 양념완료</span>`;
-                else if (typeData.hasOrderReq) midBadgeHtml = `<span class="badge-status badge-condense" style="background:#d97706; color:#fff;">📝 양념요청</span>`;
+                if (typeData.hasOrderDone) midBadgeHtml = `<span class="badge-status badge-condense" style="background:#059669; color:#fff;">양념완료</span>`;
+                else if (typeData.hasOrderReq) midBadgeHtml = `<span class="badge-status badge-condense" style="background:#d97706; color:#fff;">양념요청</span>`;
             }
 
             const clearClass = isCleared ? 'grayscale-clear' : '';
@@ -5696,7 +5693,7 @@ const app = {
         const navTicket = document.getElementById('nav-ticket-status'); // 멤버 탭의 티켓 버튼
         const navTicketStrategy = document.getElementById('nav-ticket-status-strategy'); // 전략 탭의 티켓 버튼
 
-        // 🌟 [핵심 버그 수정] 내 티켓 정보 완벽 동기화 (가장 최신인 members 배열을 1순위로 탐색)
+        // [핵심 버그 수정] 내 티켓 정보 완벽 동기화 (가장 최신인 members 배열을 1순위로 탐색)
         let myUsed = 0;
         if (this.gymData && this.gymData.members) {
             const myInfo = this.gymData.members.find(m => m.userId === this.session.userId);
@@ -5737,7 +5734,7 @@ const app = {
         if (!activeContent || !inactiveContent) return;
 
         if (this.battleConfig && this.battleConfig.isActive) {
-            // 🔥 배틀 활성화
+            // 배틀 활성화
             activeContent.style.display = 'block';
             inactiveContent.style.display = 'none';
             if (cardElem) cardElem.classList.remove('inactive-card');
@@ -5757,7 +5754,7 @@ const app = {
                 titleElem.innerText = this.battleConfig.seasonName || "진행중인 체육관 배틀";
             }
         } else {
-            // 💤 배틀 비활성화
+            // 배틀 비활성화
             activeContent.style.display = 'none';
             inactiveContent.style.display = 'block';
             if (cardElem) cardElem.classList.add('inactive-card');
@@ -5816,7 +5813,7 @@ const app = {
                     const lvl = (typeof item === 'object' && item !== null) ? item.level : parseInt(item);
                     if (lvl > 0) {
                         const charInfo = charDB[code];
-                        // 🌟 조커픽과 해당 타입 모두 수집
+                        // 조커픽과 해당 타입 모두 수집
                         if (charInfo && (charInfo.type === typeKey || this.isJokerPick(code, typeKey))) {
                             matchedChars.push({ code, level: lvl, info: charInfo });
                         }
@@ -5825,7 +5822,7 @@ const app = {
             }
         }
 
-        // 🌟 밸류 점수 내림차순 정렬 (높은 점수가 위로 오게)
+        // 밸류 점수 내림차순 정렬 (높은 점수가 위로 오게)
         matchedChars.sort((a, b) => {
             let aScore = (a.info?.valueScore || 0) * (this.getMultiplier ? this.getMultiplier(a.info, a.level) : 1);
             let bScore = (b.info?.valueScore || 0) * (this.getMultiplier ? this.getMultiplier(b.info, b.level) : 1);
@@ -5853,7 +5850,7 @@ const app = {
         if (typeof this.openModal === 'function') this.openModal('modal-member-char-detail');
     },
 
-    // 🌟 [추가] 카드 클릭 시 데이터를 안전하게 넘겨서 로스터 모달을 여는 래퍼 함수
+    // [추가] 카드 클릭 시 데이터를 안전하게 넘겨서 로스터 모달을 여는 래퍼 함수
     showMemberRosterWrapper(targetUserId, targetName, typeKey) {
         if (typeof this.showMemberCharDetail === 'function') {
             this.showMemberCharDetail(targetUserId, targetName, typeKey);
@@ -5864,7 +5861,7 @@ const app = {
         }
     },
 
-    // 🌟 [수정] 펜(✏️) 버튼 클릭 시 작동하는 통합 기록 작성 라우터
+    // [수정] 펜() 버튼 클릭 시 작동하는 통합 기록 작성 라우터
     openRecordModal(typeKey, posKey) {
         const roundNum = this.viewingRound || (this.battleConfig?.currentRound || 1);
         const strategyObj = this.localStrategy || (this.gymData && this.gymData.strategy) || {};
@@ -5938,9 +5935,9 @@ const app = {
         const res = await this.saveStrategyBatch({ actions: [cancelAction] });
         if(res) {
             if (res.conflictMessages && res.conflictMessages.length) {
-                alert('⚠️ 일부 변경사항이 최신 서버 상태와 충돌했습니다.\n\n' + res.conflictMessages.join('\n'));
+                alert('일부 변경사항이 최신 서버 상태와 충돌했습니다.\n\n' + res.conflictMessages.join('\n'));
             }
-            if (this.showToast) this.showToast("✅ 포지션이 성공적으로 정리되었습니다.");
+            if (this.showToast) this.showToast("포지션이 성공적으로 정리되었습니다.");
             this.closeModal('modal-admin-strategy');
         }
     },
@@ -6004,7 +6001,7 @@ const app = {
         }
     },
 
-    // 🌟 [수정] 카드 본체 클릭 시 해당 멤버의 상세 로스터 모달 오픈
+    // [수정] 카드 본체 클릭 시 해당 멤버의 상세 로스터 모달 오픈
     onCardClick(typeKey, posKey, userId, userName) {
         const memberList = (this.gymData && (this.gymData.members || this.gymData.gymMembers)) || [];
         const member = memberList.find(m => m.userId === userId);
@@ -6023,13 +6020,13 @@ const app = {
 
     // 포지션 바디 렌더링 (과거 라운드 차단 및 티켓 단일화 적용)
     renderTypeBody(typeKey, typeData) {
-        // 🔥 실제 진행 중인 라운드 동적 파악
+        // 실제 진행 중인 라운드 동적 파악
         const actualCurrentRound = parseInt(this.getActualCurrentRound());
         
-        // 🌟 현재 화면에서 보고 있는 라운드 파악
+        // 현재 화면에서 보고 있는 라운드 파악
         const roundNum = parseInt(this.viewingRound || actualCurrentRound);
         
-        // 🔥 과거/미래 라운드인지 여부 판별
+        // 과거/미래 라운드인지 여부 판별
         const isFutureRound = roundNum > actualCurrentRound;
         const isPastRound = roundNum < actualCurrentRound;
 
@@ -6066,12 +6063,12 @@ const app = {
                 }
             }
 
-            // 🔥 우측 액션 버튼들 제어 로직
+            // 우측 액션 버튼들 제어 로직
             let hdrBtnsHtml = '<div class="header-action-group" style="display:flex; align-items:center; gap:4px;">';
             if (this.isAdminMode) {
-                // 관리자: 미래 라운드가 아닐 때만 ✏️(기록) 표시, 취소/배정은 항상 표시
+                // 관리자: 미래 라운드가 아닐 때만 (기록) 표시, 취소/배정은 항상 표시
                 if (!isFutureRound) {
-                    hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-edit" onclick="event.stopPropagation(); app.openRecordModal('${typeKey}', '${pos.key}')" title="배틀 결과 작성">✏️</button>`;
+                    hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-edit" onclick="event.stopPropagation(); app.openRecordModal('${typeKey}', '${pos.key}')" title="배틀 결과 작성">✎</button>`;
                 }
                 hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-cancel" onclick="event.stopPropagation(); app.adminCancelPrompt('${typeKey}', '${pos.key}')" title="포지션 정리/취소">✕</button>`;
                 hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-apply" onclick="event.stopPropagation(); app.adminAssignPosition('${typeKey}', '${pos.key}')" title="강제 배정">+</button>`;
@@ -6079,9 +6076,9 @@ const app = {
                 // 일반 유저: 과거 라운드가 아닐 때만(현재 & 미래 라운드) 지원/취소 허용
                 if (!isPastRound) {
                     if (isMyPosition) {
-                        // ✏️ 버튼은 오직 "현재 진행 라운드"에서만 노출! (미래 라운드는 숨김)
+                        // 버튼은 오직 "현재 진행 라운드"에서만 노출! (미래 라운드는 숨김)
                         if (!isFutureRound) {
-                            hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-edit" onclick="event.stopPropagation(); app.openRecordModal('${typeKey}', '${pos.key}')" title="배틀 결과 작성">✏️</button>`;
+                            hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-edit" onclick="event.stopPropagation(); app.openRecordModal('${typeKey}', '${pos.key}')" title="배틀 결과 작성">✎</button>`;
                         }
                         // 미래 라운드에서도 지원 취소(✕) 가능
                         hdrBtnsHtml += `<button class="btn-icon-hdr btn-hdr-cancel" onclick="event.stopPropagation(); app.localActionCancel('${typeKey}', '${pos.key}', '${this.session.userId}')" title="지원 취소">✕</button>`;
@@ -6216,9 +6213,9 @@ const app = {
                             </div>`;
                     });
 
-                    // 🔥 [티켓 단일화] 완료 도장 및 티켓 표시 
+                    // [티켓 단일화] 완료 도장 및 티켓 표시 
                     const isDone = u.status === 'done' || u.hasRecorded === true;
-                    const usedTicketsPlanned = u.tickets || 1; // 💡 오직 tickets 값만 읽음
+                    const usedTicketsPlanned = u.tickets || 1; // 오직 tickets 값만 읽음
                     
                     const doneCardStyle = isDone ? "filter: grayscale(0.85); opacity: 0.7; position: relative;" : "";
                     
@@ -6247,8 +6244,8 @@ const app = {
                                 </div>
                                 
                                 <div class="pos-ticket-box" style="padding: 2px 4px; margin-right: 4px; margin-left: 4px;">
-                                    <div class="ticket-row">🎫소모 예정: <span class="ticket-val" style="color:#de637e;">${usedTicketsPlanned}</span></div>
-                                    <div class="ticket-row">🎫현재 보유: <span class="ticket-val" style="color:#7598e6;">${liveCurrentTickets}</span></div>
+                                    <div class="ticket-row">소모 예정: <span class="ticket-val" style="color:#de637e;">${usedTicketsPlanned}</span></div>
+                                    <div class="ticket-row">현재 보유: <span class="ticket-val" style="color:#7598e6;">${liveCurrentTickets}</span></div>
                                 </div>
                                 
                                 <div class="pos-char-list">
@@ -6262,7 +6259,7 @@ const app = {
         return html;
     },
 
-    // 🌟 [로컬 수정] 취소 액션 큐 적재
+    // [로컬 수정] 취소 액션 큐 적재
     localActionCancel(typeKey, posKey, targetUserId) {
         if (!confirm("해당 지원을 취소하시겠습니까?")) return;
 
@@ -6283,7 +6280,7 @@ const app = {
         this.renderTypeAccordions();
     },
 
-    // 🌟 [관리자] 타인 배정 모달 띄우기
+    // [관리자] 타인 배정 모달 띄우기
     adminAssignPosition(typeKey, posKey) {
         this.tempAdminAssignData = { typeKey, posKey };
         const select = document.getElementById('admin-assign-select');
@@ -6308,15 +6305,15 @@ const app = {
         this.localActionApply(typeKey, posKey, userId, userName);
     },
 
-    // 🌟 [일괄 저장] 서버에만 최종 통신
+    // [일괄 저장] 서버에만 최종 통신
     async commitStrategyChanges() {
         if(!this.actionQueue || this.actionQueue.length === 0) return;
         const res = await this.saveStrategyBatch();
         if(res) {
             if (res.conflictMessages && res.conflictMessages.length > 0) {
-                alert("⚠️ 일부 변경사항은 다른 유저가 먼저 수정하여 반영되지 않았습니다:\n\n" + res.conflictMessages.join("\n"));
+                alert("일부 변경사항은 다른 유저가 먼저 수정하여 반영되지 않았습니다:\n\n" + res.conflictMessages.join("\n"));
             } else {
-                if (this.showToast) this.showToast(this.actionQueue.length ? '💾 전송한 변경은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '💾 모든 변경사항이 저장되었습니다.');
+                if (this.showToast) this.showToast(this.actionQueue.length ? '전송한 변경은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '모든 변경사항이 저장되었습니다.');
             }
         }
     },
@@ -6330,7 +6327,7 @@ const app = {
         const currentUsers = (currentData.positions && currentData.positions[posKey]) || [];
         
         if (currentUsers.length >= 5) {
-            alert("⚠️ 해당 포지션은 이미 최대 인원(5명)이 지원하여 더 이상 경합할 수 없습니다.");
+            alert("해당 포지션은 이미 최대 인원(5명)이 지원하여 더 이상 경합할 수 없습니다.");
             return;
         }
 
@@ -6346,7 +6343,7 @@ const app = {
         const { typeKey, posKey, targetUserId, targetUserName, currentUsersLength } = this.tempTicketData;
         const roundNum = this.viewingRound || (this.battleConfig?.currentRound || 1);
         
-        // 🌟 내 티켓 수 강제 추출 로직 (가장 확실함)
+        // 내 티켓 수 강제 추출 로직 (가장 확실함)
         let currentTickets = 0;
         if (targetUserId === this.session.userId) {
             const ticketSpan = document.getElementById('user-ticket-count');
@@ -6367,7 +6364,7 @@ const app = {
         if(!this.localStrategy[roundNum][typeKey].positions) this.localStrategy[roundNum][typeKey].positions = {};
         if(!this.localStrategy[roundNum][typeKey].positions[posKey]) this.localStrategy[roundNum][typeKey].positions[posKey] = [];
 
-        // 🔥 [티켓 단일화] ticketsPlanned 없이 tickets 하나로 통일하여 푸시
+        // [티켓 단일화] ticketsPlanned 없이 tickets 하나로 통일하여 푸시
         this.localStrategy[roundNum][typeKey].positions[posKey].push({
             userId: targetUserId, name: targetUserName, tickets: ticketsNum, status: ""
         });
@@ -6377,7 +6374,7 @@ const app = {
         
         const isConflictConfirm = currentUsersLength > 0;
 
-        // 🔥 [티켓 단일화] payload에도 tickets로 쏴줌 (currentTickets는 현재 보유량이므로 혼동 주의)
+        // [티켓 단일화] payload에도 tickets로 쏴줌 (currentTickets는 현재 보유량이므로 혼동 주의)
         this.actionQueue.push({ 
             round: roundNum, typeKey, posKey, action: 'APPLY', userId: targetUserId, userName: targetUserName, 
             tickets: ticketsNum, isConflictConfirm: isConflictConfirm
@@ -6433,7 +6430,7 @@ const app = {
             return;
         }
 
-        // 🌟 [핵심 수정 1] 낡은 계산식 제거! 오직 getSmartTickets() 하나로 대통합!
+        // [핵심 수정 1] 낡은 계산식 제거! 오직 getSmartTickets() 하나로 대통합!
         const smartTickets = (typeof this.getSmartTickets === 'function') ? this.getSmartTickets() : { current: 12, future: 0 };
         const totalIssuedTickets = smartTickets.current; 
         const futureTicketText = "+" + smartTickets.future + "장";
@@ -6573,7 +6570,7 @@ const app = {
     openDpsModal(myData, typeData) {
         document.getElementById('dps-modal-subtitle').innerText = `[${this.orderTargetData.userName}] 님의 전투 결과 기록`;
         
-        // 🔥 [티켓 단일화] ticketsPlanned 대신 tickets로 통일
+        // [티켓 단일화] ticketsPlanned 대신 tickets로 통일
         const isAlreadyRecorded = myData.hasRecorded || (myData.tickets && myData.tickets > 0 && myData.status === 'done');
         this.orderTargetData.isAlreadyRecorded = isAlreadyRecorded;
         this.orderTargetData.isDpsMode = true;
@@ -6594,14 +6591,14 @@ const app = {
 
         const hpArr = typeData.bossHP || [100, 100, 100];
         
-        // 🔥 [데미지 버그 완벽 수정] 
+        // [데미지 버그 완벽 수정] 
         // 기존엔 this.dpsModalHp를 참조했기 때문에 슬라이더 조작 시 실시간으로 변해버렸습니다.
         // 이제 수정 시작 전의 "진짜 원래 보스 체력"을 별도 상수에 완전 고정 보존합니다!
         this.bossHpBeforeEdit = [...hpArr];
         
         this.presetHp(hpArr[0], hpArr[1], hpArr[2]);
         
-        // 🔥 [Part 5] 관리자의 과거 라운드 수정 시 체력 슬라이더/인풋 잠금 처리
+        // [Part 5] 관리자의 과거 라운드 수정 시 체력 슬라이더/인풋 잠금 처리
         const actualCurrentRound = this.getActualCurrentRound();
         const roundNum = this.viewingRound || actualCurrentRound;
         const isPastRound = roundNum < actualCurrentRound;
@@ -6615,7 +6612,7 @@ const app = {
             hpInputs.forEach(el => el.disabled = true);
             hpSliders.forEach(el => el.disabled = true);
             hpBtns.forEach(el => el.disabled = true);
-            document.getElementById('dps-modal-subtitle').innerHTML = `<span style="color:#ef4444; font-weight:bold;">⚠️ 과거 라운드입니다. (보스 체력 조작 불가, 디버프만 수정 가능)</span>`;
+            document.getElementById('dps-modal-subtitle').innerHTML = `<span style="color:#ef4444; font-weight:bold;">과거 라운드입니다. (보스 체력 조작 불가, 디버프만 수정 가능)</span>`;
         } else {
             // 현재 라운드면 정상 활성화
             hpInputs.forEach(el => el.disabled = false);
@@ -6660,7 +6657,7 @@ const app = {
 
         // [차단 룰] 이미 양념 완료(done)된 상태라면 신규 요청 불가
         if (typeData.hasOrderDone) {
-            alert("✅ 이미 양념(디버프) 기록이 완료된 타입입니다.\n양념 완료 후에는 신규 요청을 작성할 수 없습니다.");
+            alert("이미 양념(디버프) 기록이 완료된 타입입니다.\n양념 완료 후에는 신규 요청을 작성할 수 없습니다.");
             return;
         }
 
@@ -6668,7 +6665,7 @@ const app = {
         const mainDpsUsers = typeData.positions?.MainDPS || [];
         const isMeMainDps = mainDpsUsers.some(u => u.userId === this.session.userId);
         if (typeData.debuffReqUserId && mainDpsUsers.some(u => u.userId === typeData.debuffReqUserId) && !isMeMainDps && !this.isAdminMode) {
-            alert("🔒 Main DPS 지원 유저가 이미 양념 요청을 작성했습니다.\nMain DPS의 요청이 최우선 적용되므로 수정할 수 없습니다.");
+            alert("Main DPS 지원 유저가 이미 양념 요청을 작성했습니다.\nMain DPS의 요청이 최우선 적용되므로 수정할 수 없습니다.");
             return;
         }
 
@@ -6690,7 +6687,7 @@ const app = {
     openDebufferModal(myData, typeData) {
         document.getElementById('debuffer-modal-subtitle').innerText = `[${this.orderTargetData.userName}] 님의 디버프 결과 기록`;
 
-        // 🔥 [티켓 단일화] ticketsPlanned 대신 tickets로 통일
+        // [티켓 단일화] ticketsPlanned 대신 tickets로 통일
         const isAlreadyRecorded = myData.hasRecorded || (myData.tickets && myData.tickets > 0 && myData.status === 'done');
         this.orderTargetData.isAlreadyRecorded = isAlreadyRecorded;
         this.orderTargetData.isDpsMode = false; 
@@ -6702,11 +6699,11 @@ const app = {
         if (isAlreadyRecorded) {
             ticketGroup.classList.add('disabled');
             lockedMsg.style.display = 'block';
-            this.selectOrderTicket('debuff', myData.tickets || 1); // 🔥 수정
+            this.selectOrderTicket('debuff', myData.tickets || 1); // 수정
         } else {
             ticketGroup.classList.remove('disabled');
             lockedMsg.style.display = 'none';
-            this.selectOrderTicket('debuff', myData.tickets || 1); // 🔥 수정
+            this.selectOrderTicket('debuff', myData.tickets || 1); // 수정
         }
 
         // 기존 저장 데이터 또는 요청 데이터 불러오기 (자동 프리셋 기능)
@@ -6766,7 +6763,7 @@ const app = {
         
         let prefix = "";
         if (isReqMode) prefix = "req-";
-        else if (isDpsMode) prefix = "dps-"; // 💡 딜러 모달용 접두사 추가
+        else if (isDpsMode) prefix = "dps-"; // 딜러 모달용 접두사 추가
 
         // (1) 상태이상
         const statusGrid = document.getElementById(`${prefix}status-icon-grid`);
@@ -6782,7 +6779,7 @@ const app = {
                     </div>`;
             });
             statusGrid.innerHTML = statusHtml;
-            // 🔥 접두사에 맞춰 텍스트 아이디 자동 탐색
+            // 접두사에 맞춰 텍스트 아이디 자동 탐색
             const btnTxt = document.getElementById(`btn-${prefix}status-toggle-text`);
             if (btnTxt) btnTxt.innerText = this.debuffUI.expandStatus ? "▲ 기본만 접기" : "▼ 전체 펼치기";
         }
@@ -6804,7 +6801,7 @@ const app = {
                     </div>`;
             });
             rebuffGrid.innerHTML = rebuffHtml;
-            // 🔥 접두사에 맞춰 텍스트 아이디 자동 탐색
+            // 접두사에 맞춰 텍스트 아이디 자동 탐색
             const btnTxt = document.getElementById(`btn-${prefix}rebuff-toggle-text`);
             if (btnTxt) btnTxt.innerText = this.debuffUI.expandRebuff ? "▲ 현재 타입만 접기" : "▼ 전체 타입 펼치기";
         }
@@ -6824,7 +6821,7 @@ const app = {
                     </div>`;
             });
             statGrid.innerHTML = statHtml;
-            // 🔥 접두사에 맞춰 텍스트 아이디 자동 탐색
+            // 접두사에 맞춰 텍스트 아이디 자동 탐색
             const btnTxt = document.getElementById(`btn-${prefix}stat-toggle-text`);
             if (btnTxt) btnTxt.innerText = this.debuffUI.expandStat ? "▲ 기본만 접기" : "▼ 전체 펼치기";
         }
@@ -6874,7 +6871,7 @@ const app = {
             if (!this.orderTargetData) return alert("데이터 오류: 대상 유저 정보가 없습니다.");
             
             // 기존에 저장된 티켓 수가 있으면 그걸 쓰고, 없으면 라디오 버튼에서 강제로 읽어옵니다.
-            let ticketCount = this.orderTargetData.tickets || 1; // 🔥 기본값 방어
+            let ticketCount = this.orderTargetData.tickets || 1; // 기본값 방어
             
             const isNewRecord = !this.orderTargetData.isAlreadyRecorded;
 
@@ -6884,7 +6881,7 @@ const app = {
                 if (activeTicketBtn) {
                     ticketCount = parseInt(activeTicketBtn.innerText) || 1;
                 }
-                if (!confirm(`⚠️ 사용 티켓 수는 ${ticketCount}장입니다.\n기록 저장 시 티켓 수량 기록은 추후 수정이 불가능합니다.\n정말 저장하시겠습니까?`)) return;
+                if (!confirm(`사용 티켓 수는 ${ticketCount}장입니다.\n기록 저장 시 티켓 수량 기록은 추후 수정이 불가능합니다.\n정말 저장하시겠습니까?`)) return;
             }
 
             const payload = {
@@ -6894,7 +6891,7 @@ const app = {
                     typeKey: this.orderTargetData.typeKey,
                     posKey: this.orderTargetData.posKey,
                     userId: this.orderTargetData.userId,
-                    tickets: ticketCount, // 🔥 [티켓 단일화] ticketsPlanned 제거, tickets로 전송
+                    tickets: ticketCount, // [티켓 단일화] ticketsPlanned 제거, tickets로 전송
                     hasRecorded: true,
                     status: 'done', // 양념 완료 자동 처리
                     debuffData: this.debuffState || {}
@@ -6950,12 +6947,12 @@ const app = {
             if (item) iconHtmls.push(`<div class="debuff-mini-card"><img src="${path}${item.file}"></div>`);
         });
 
-        // 🔥 [요청 수정] 버튼을 아이콘 배열 제일 끝에 삽입
+        // [요청 수정] 버튼을 아이콘 배열 제일 끝에 삽입
         if (!isDone) {
             iconHtmls.push(`
                 <button onclick="event.stopPropagation(); app.openDebuffReqModal('${typeKey}')" 
                         style="width:48px; height:26px; font-size:0.65rem; border-radius:6px; border:1px solid #fde047; background:#fff; color:#854d0e; font-weight:bold; cursor:pointer; flex-shrink:0; margin-left:auto; display:flex; align-items:center; justify-content:center; padding:0;">
-                    ✏️수정
+                    수정
                 </button>
             `);
         }
@@ -6964,12 +6961,12 @@ const app = {
 
         const bgClass = isDone ? "done-bg" : "req-bg";
         
-        // 🔥 헤더 텍스트: 회색(#94a3b8) 적용
+        // 헤더 텍스트: 회색(#94a3b8) 적용
         let headerHtml = '';
         if (isDone) {
-            headerHtml = `<div style="font-size:0.7rem; font-weight:800; margin-bottom:4px; color:#94a3b8;">✅ 양념 완료</div>`;
+            headerHtml = `<div style="font-size:0.7rem; font-weight:800; margin-bottom:4px; color:#94a3b8;">양념 완료</div>`;
         } else {
-            headerHtml = `<div style="font-size:0.7rem; font-weight:800; margin-bottom:4px; color:#94a3b8;">📝 양념 요청 (${typeData.debuffReqUserName || '딜러'})</div>`;
+            headerHtml = `<div style="font-size:0.7rem; font-weight:800; margin-bottom:4px; color:#94a3b8;">양념 요청 (${typeData.debuffReqUserName || '딜러'})</div>`;
         }
 
         return `
@@ -7074,10 +7071,10 @@ const app = {
         const isNewRecord = !this.orderTargetData.isAlreadyRecorded;
 
         if (isNewRecord) {
-            if (!confirm(`⚠️ 사용 티켓 수는 ${ticketCount}장입니다.\n기록 저장 시 티켓 수량 기록은 추후 수정이 불가능합니다.\n정말 저장하시겠습니까?`)) return;
+            if (!confirm(`사용 티켓 수는 ${ticketCount}장입니다.\n기록 저장 시 티켓 수량 기록은 추후 수정이 불가능합니다.\n정말 저장하시겠습니까?`)) return;
         }
 
-        // 🔥 [Part 5] 라스트 팡(0%) 감지 및 강력한 2차 경고
+        // [Part 5] 라스트 팡(0%) 감지 및 강력한 2차 경고
         const totalHp = hLeft + hCenter + hRight;
         const isCleared = (totalHp === 0);
         let isRoundAllClearedFlag = false;
@@ -7101,14 +7098,14 @@ const app = {
 
             // 현재 이벤트에 설정된 나머지 보스가 모두 격파된 경우에만 라운드 클리어를 요청합니다.
             if (targetTypes.length > 0 && otherBossesDead >= targetTypes.length - 1) {
-                if (!confirm(`🚨 [마지막 보스 격파 경고]\n\n이 보스의 체력을 0%로 기록하면, 현재 라운드의 ${targetTypes.length}개 보스가 모두 격파되어 '라운드 클리어' 처리됩니다.\n클리어 이후에는 일반 유저의 수정이 영구적으로 차단되며 다음 라운드로 넘어갑니다.\n\n정말로 격파(CLEAR) 처리하시겠습니까?`)) return;
+                if (!confirm(`[마지막 보스 격파 경고]\n\n이 보스의 체력을 0%로 기록하면, 현재 라운드의 ${targetTypes.length}개 보스가 모두 격파되어 '라운드 클리어' 처리됩니다.\n클리어 이후에는 일반 유저의 수정이 영구적으로 차단되며 다음 라운드로 넘어갑니다.\n\n정말로 격파(CLEAR) 처리하시겠습니까?`)) return;
                 isRoundAllClearedFlag = true; // 백엔드에 보낼 팡파르 플래그 On
             } else {
-                if (!confirm("🔥 보스의 체력을 모두 0%로 기록하여 격파(CLEAR) 처리하시겠습니까?")) return;
+                if (!confirm("보스의 체력을 모두 0%로 기록하여 격파(CLEAR) 처리하시겠습니까?")) return;
             }
         }
 
-        // 🔥 [정확한 기여 데미지 산출 & 음수 방어] 
+        // [정확한 기여 데미지 산출 & 음수 방어] 
         // 모달 열 때 저장해둔 보스 초기 체력(bossHpBeforeEdit) 기준 차감!
         const initialHp = this.bossHpBeforeEdit || [100, 100, 100];
         const damageDealt = [
@@ -7122,12 +7119,12 @@ const app = {
             typeKey: this.orderTargetData.typeKey,
             posKey: this.orderTargetData.posKey,
             userId: this.orderTargetData.userId,
-            tickets: ticketCount, // 🔥 [티켓 단일화]
+            tickets: ticketCount, // [티켓 단일화]
             hasRecorded: true,
             status: 'done',
             bossHP: newHp,
             baseBossHP: (this.bossHpBeforeEdit || [100, 100, 100]).slice(),
-            dealtDamage: damageDealt // 🔥 기여 데미지 백엔드로 전송
+            dealtDamage: damageDealt // 기여 데미지 백엔드로 전송
         };
         
         // 라스트 팡 플래그 탑재
@@ -7159,13 +7156,13 @@ const app = {
             const newR = res.newRound;
 
             if (conflictMsgs && conflictMsgs.length > 0) {
-                alert("⚠️ 데이터 변경 중 충돌이 발생했습니다:\n\n" + conflictMsgs.join("\n"));
+                alert("데이터 변경 중 충돌이 발생했습니다:\n\n" + conflictMsgs.join("\n"));
             } else {
-                if (this.showToast) this.showToast(this.actionQueue.length ? '💾 전송한 기록은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '💾 데이터가 성공적으로 저장되었습니다.');
+                if (this.showToast) this.showToast(this.actionQueue.length ? '전송한 기록은 저장됐습니다. 추가 변경은 저장 대기 중입니다.' : '데이터가 성공적으로 저장되었습니다.');
             }
             
             if (isCleared) {
-                if (this.showToast) this.showToast(`🎉 라운드 클리어! ${this.roundLabel(newR)}로 이동했습니다.`);
+                if (this.showToast) this.showToast(`라운드 클리어! ${this.roundLabel(newR)}로 이동했습니다.`);
                 const roundSelect = document.getElementById('round-selector');
                 if (roundSelect) roundSelect.value = newR;
             }
@@ -7194,7 +7191,7 @@ const app = {
 
         if (res) {
             const savedTickets = Number.parseInt(res.usedTickets, 10);
-            if (this.showToast) this.showToast("🎫 티켓 정보가 수정되었습니다.");
+            if (this.showToast) this.showToast("티켓 정보가 수정되었습니다.");
             if (userId === this.session.userId) {
                 this.session.usedTickets = savedTickets;
                 if (this.gymData && this.gymData.currentUser) {
@@ -7229,7 +7226,7 @@ const app = {
                 return alert(`현재 보유 티켓은 0~${totalIssued}장 사이로 입력해주세요.`);
             }
             
-            // 💡 핵심 로직: 현재 보유량을 입력하면 -> (총 지급량 - 현재 보유량) 으로 사용 티켓을 역산!
+            // 핵심 로직: 현재 보유량을 입력하면 -> (총 지급량 - 현재 보유량) 으로 사용 티켓을 역산!
             finalUsedToSave = totalIssued - newCurrent; 
 
         } else {
@@ -7247,7 +7244,7 @@ const app = {
         this.updateMemberTickets(userId, finalUsedToSave);
     },
 
-    // 🌟 [신규 추가 1] 딜러가 디버프를 하나라도 찍었는지 검사하는 함수
+    // [신규 추가 1] 딜러가 디버프를 하나라도 찍었는지 검사하는 함수
     hasActiveDebuffs(state) {
         if (!state) return false;
         const hasStatus = state.status && state.status.length > 0;
@@ -7257,7 +7254,7 @@ const app = {
         return hasStatus || hasRebuff || hasStats || hasBreaks;
     },
 
-    // 🌟 [신규 추가 2] 딜러 모달에서 디버프 섹션을 열고 닫는 토글 함수
+    // [신규 추가 2] 딜러 모달에서 디버프 섹션을 열고 닫는 토글 함수
     toggleDpsDebuffSection() {
         const container = document.getElementById('dps-debuff-container');
         const icon = document.getElementById('dps-debuff-toggle-icon');
@@ -7272,7 +7269,7 @@ const app = {
         }
     },
 
-    // 🌟 [신규 추가] 어떤 모달에서든 (양념/딜러/요청) 항목 접기/펼치기를 수행하는 함수
+    // [신규 추가] 어떤 모달에서든 (양념/딜러/요청) 항목 접기/펼치기를 수행하는 함수
     toggleDebuffSectionUI(sectionKey) {
         if (!this.debuffUI) this.debuffUI = { expandStatus: false, expandRebuff: false, expandStat: false };
         if (sectionKey === 'status') this.debuffUI.expandStatus = !this.debuffUI.expandStatus;
@@ -7281,7 +7278,7 @@ const app = {
         this.renderDebufferSections();
     },
 
-    // 🌟 [신규 추가] 8보스 완파 도장을 기반으로 실제 최신 라운드를 동적 산출하는 만능 헬퍼 함수
+    // [신규 추가] 8보스 완파 도장을 기반으로 실제 최신 라운드를 동적 산출하는 만능 헬퍼 함수
     getActualCurrentRound() {
         // 관리자가 설정한 시작 기준 라운드 (기본값 1)
         let dynamicRound = (this.battleConfig && this.battleConfig.currentRound) ? this.battleConfig.currentRound : 1;
@@ -7293,18 +7290,18 @@ const app = {
         return Math.min(20, Math.max(1, dynamicRound));
     },
 
-    // 🌟 [Part 5] 라운드 클리어 축하 팝업 표시
+    // [Part 5] 라운드 클리어 축하 팝업 표시
     showRoundClearPopup(newRoundNum) {
         const roundText = document.getElementById('clear-round-num');
         if (roundText) roundText.innerText = this.roundLabel(newRoundNum - 1); // 방금 깬 라운드(직전 라운드) 표시
         this.openModal('modal-round-clear');
     },
 
-    // 🌟 [수정] 상단 배너 버튼 클릭 시 다음 라운드로 수동 진입
+    // [수정] 상단 배너 버튼 클릭 시 다음 라운드로 수동 진입
     async goToNextRound(targetRoundNum) {
         const currentR = targetRoundNum - 1;
         
-        // 💡 백엔드 에러를 피하기 위해 포지션과 무관한 더미 액션 전송
+        // 백엔드 에러를 피하기 위해 포지션과 무관한 더미 액션 전송
         const payload = {
             round: currentR,
             actions: [{
@@ -7318,7 +7315,7 @@ const app = {
         await this.syncOrderToServer(payload);
     },
 
-    // 📖 시즌 정보: season_info.json (보스 패시브·라운드 룰·HP). 서버를 거치지 않는 정적 파일입니다.
+    // 시즌 정보: season_info.json (보스 패시브·라운드 룰·HP). 서버를 거치지 않는 정적 파일입니다.
     seasonInfoCache: null,
     async openSeasonInfoModal() {
         const body = document.getElementById('season-info-body');
@@ -7350,7 +7347,7 @@ const app = {
 
         const head = el('div', 'background:#0f172a; border-radius:8px; padding:10px 12px;');
         head.appendChild(el('div', 'font-weight:800; color:#f8fafc; font-size:0.95rem;', text(config.seasonName || info.seasonName || '체육관 배틀', 80)));
-        if (config.startDate && config.endDate) head.appendChild(el('div', 'color:#94a3b8; font-size:0.75rem; margin-top:2px;', `📅 ${config.startDate.replace(/-/g, '.')} ~ ${config.endDate.replace(/-/g, '.')}`));
+        if (config.startDate && config.endDate) head.appendChild(el('div', 'color:#94a3b8; font-size:0.75rem; margin-top:2px;', `${config.startDate.replace(/-/g, '.')} ~ ${config.endDate.replace(/-/g, '.')}`));
         if (info.updatedAt) head.appendChild(el('div', 'color:#64748b; font-size:0.7rem; margin-top:2px;', `정보 갱신: ${text(info.updatedAt, 30)}`));
         body.appendChild(head);
 
@@ -7359,15 +7356,15 @@ const app = {
         let hasContent = false;
 
         const general = list(info.generalNotes).filter(item => text(item));
-        if (general.length) { bullets(section('📌 공통 안내'), general); hasContent = true; }
+        if (general.length) { bullets(section('공통 안내'), general); hasContent = true; }
 
         const rules = list(info.roundRules).filter(rule => rule && (text(rule.text) || text(rule.hp)));
         if (rules.length) {
-            const box = section('🎯 라운드 특수 룰 · HP');
+            const box = section('라운드 특수 룰 · HP');
             rules.forEach(rule => {
                 const row = el('div', 'border-top:1px solid #475569; padding:6px 0;');
                 row.appendChild(el('div', 'font-weight:700; color:#f8fafc;', text(rule.label || '라운드', 40)));
-                if (text(rule.hp)) row.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `❤️ HP: ${text(rule.hp, 80)}`));
+                if (text(rule.hp)) row.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `HP: ${text(rule.hp, 80)}`));
                 if (text(rule.text)) row.appendChild(el('div', 'color:#e2e8f0; line-height:1.5; white-space:pre-wrap;', text(rule.text, 500)));
                 box.appendChild(row);
             });
@@ -7380,7 +7377,7 @@ const app = {
         const order = seasonTypes.length ? seasonTypes : bosses.map(boss => boss.type).filter(Boolean);
         const bossRows = order.map((typeKey, idx) => ({ typeKey, idx, boss: bossByType[typeKey] })).filter(item => item.boss && (text(item.boss.leader) || text(item.boss.hp) || list(item.boss.passives).some(p => text(p)) || text(item.boss.notes)));
         if (bossRows.length) {
-            const box = section('👑 관장별 보스 패시브');
+            const box = section('관장별 보스 패시브');
             bossRows.forEach(({ typeKey, idx, boss }) => {
                 const row = el('div', 'display:flex; gap:10px; border-top:1px solid #475569; padding:8px 0;');
                 const img = el('img', 'width:44px; height:44px; border-radius:50%; object-fit:cover; background:#1e293b; flex-shrink:0;');
@@ -7390,7 +7387,7 @@ const app = {
                 const cleanType = String(typeKey).replace('Type_', '');
                 const title = [typeNameMap[cleanType] ? `${typeNameMap[cleanType]} 약점` : cleanType, text(boss.leader, 30)].filter(Boolean).join(' · ');
                 col.appendChild(el('div', 'font-weight:700; color:#f8fafc;', title));
-                if (text(boss.hp)) col.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `❤️ HP: ${text(boss.hp, 80)}`));
+                if (text(boss.hp)) col.appendChild(el('div', 'color:#fca5a5; font-size:0.8rem;', `HP: ${text(boss.hp, 80)}`));
                 bullets(col, list(boss.passives));
                 if (text(boss.notes)) col.appendChild(el('div', 'color:#94a3b8; font-size:0.78rem; margin-top:2px; white-space:pre-wrap;', text(boss.notes, 500)));
                 row.append(img, col);
@@ -7422,12 +7419,12 @@ const app = {
         }).filter(Boolean);
     },
 
-    // 🌟 [Part 6] 점수컷 히스토리 모달 열기 & JSON Fetch
+    // [Part 6] 점수컷 히스토리 모달 열기 & JSON Fetch
     async openScoreHistoryModal() {
         const board = document.getElementById('history-score-board');
         const selector = document.getElementById('history-event-selector');
         
-        board.innerHTML = '<div style="text-align:center; padding: 20px; color:#94a3b8;">데이터를 불러오는 중입니다...⏳</div>';
+        board.innerHTML = '<div style="text-align:center; padding: 20px; color:#94a3b8;">데이터를 불러오는 중입니다...</div>';
         selector.innerHTML = '<option>로딩 중...</option>';
         this.openModal('modal-score-history');
 
@@ -7458,7 +7455,7 @@ const app = {
         }
     },
 
-    // 🌟 [Part 6] 주식 차트형 점수 보드 렌더링 (이전 회차와 비교)
+    // [Part 6] 주식 차트형 점수 보드 렌더링 (이전 회차와 비교)
     renderScoreHistory() {
         const selector = document.getElementById('history-event-selector');
         const board = document.getElementById('history-score-board');
@@ -7539,12 +7536,12 @@ window.onload = () => {
         const isEditViewActive = document.getElementById('view-edit-roster').classList.contains('active');
         
         if (header && placeholder && isEditViewActive) {
-            // 🌟 1. 상단에 고정되기 직전의 전체 높이를 껍데기(placeholder)에 기억시켜 화면 점프 방지
+            // 1. 상단에 고정되기 직전의 전체 높이를 껍데기(placeholder)에 기억시켜 화면 점프 방지
             if (!header.classList.contains('scrolled')) {
                 placeholder.style.height = header.offsetHeight + 'px';
             }
 
-            // 🌟 2. 껍데기의 하단 위치 계산
+            // 2. 껍데기의 하단 위치 계산
             const rect = placeholder.getBoundingClientRect();
             
             // 껍데기의 밑바닥(큰 저장버튼)까지 화면 위로 완전히 넘어갔다면?
