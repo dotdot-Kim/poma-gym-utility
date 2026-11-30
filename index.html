@@ -25,7 +25,6 @@
         .home-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 15px 0; border-bottom: 2px solid #eee; margin-bottom: 15px; }
         .home-header h2 { font-size: 20px; font-weight: 900; color: var(--primary); }
         .home-header span { font-size: 12px; color: gray; }
-        .inquiry-pill { width: auto; margin: 0; padding: 5px 10px; border: 1px solid #ccd3dd; border-radius: 999px; background: #fff; color: #555; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
         .inquiry-link { width: 100%; margin: 14px 0 0; padding: 8px; border: none; background: transparent; color: #666; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer; }
         .inquiry-choice { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px; border: 1px solid #dde2ea; border-radius: 10px; background: #f8f9fb; color: #222; font-size: 15px; font-weight: 800; text-decoration: none; word-break: keep-all; }
         .inquiry-choice img { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
@@ -1346,10 +1345,7 @@
                         <h2 id="home-gym-name">체육관 불러오는 중...</h2>
                         <span id="home-gym-code">GYM-CODE</span>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                    <button type="button" class="inquiry-pill" onclick="app.openModal('modal-inquiry')">문의하기</button>
                     <button type="button" style="width: 34px; height: 34px; margin: 0; padding: 4px; border: none; background: transparent; cursor: pointer; flex-shrink: 0;" onclick="app.openModal('modal-options')" title="옵션" aria-label="옵션"><img src="./icons/ui/gear.png" alt="" style="width: 26px; height: 26px; object-fit: contain; display: block;"></button>
-                    </div>
                 </div>
                 
                 <div class="compact-profile">
@@ -1391,6 +1387,8 @@
                 <div class="widget-half" onclick="app.openEditRosterView()">⚔️ 내 로스터 수정</div>
                 <div class="widget-half" onclick="app.switchView('view-tierlist');">🏆 집단지성 티어리스트</div>
             </div>
+
+            <button type="button" class="inquiry-link" style="margin-top: 6px; padding: 6px; font-size: 12px;" onclick="app.openModal('modal-inquiry')">문의하기</button>
 
         </div>
     </div>
@@ -4360,7 +4358,7 @@ const app = {
         if (!this.captureScriptPromise) {
             this.captureScriptPromise = new Promise((resolve, reject) => {
                 const script = document.createElement('script');
-                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-3`;
+                script.src = `./roster_capture.js?v=${encodeURIComponent(APP_VERSION)}-4`;
                 script.onload = resolve;
                 script.onerror = () => { this.captureScriptPromise = null; reject(new Error('script')); };
                 document.head.appendChild(script);
@@ -4426,10 +4424,10 @@ const app = {
             const options = (card.ambiguous ? card.candidates : []).map(c => c.code).filter(code => charDB[code]);
             if (card.ambiguous) notes.push('비슷한 캐릭터가 있어요');
             // 주인공은 유저마다 생김새가 달라서 얼굴 비교를 하지 않음
-            if (card.unsure && !card.ambiguous && !/^주인공/.test(String(info.name || ''))) notes.push('그림이 덜 닮았어요. 다른 캐릭터면 체크를 빼 주세요');
+            if (card.unsure && !card.hero && !/^주인공/.test(String(info.name || ''))) notes.push('그림이 덜 닮았어요. 맞으면 체크해 주세요');
             if (after && after < before) notes.push('지금보다 낮은 레벨이에요');
             if (after && after === before && !card.ambiguous) { same += 1; return; }
-            rows.push({ code: card.code, options: options.includes(card.code) ? options : [card.code].concat(options), before, after, notes, include: !!after && after > before });
+            rows.push({ code: card.code, options: options.includes(card.code) ? options : [card.code].concat(options), before, after, notes, include: !!after && after > before && !(card.unsure && !card.hero) });
         });
         rows.sort((a, b) => (b.notes.length ? 1 : 0) - (a.notes.length ? 1 : 0) || (a.code < b.code ? -1 : 1));
         this.captureRows = rows;
