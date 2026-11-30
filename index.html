@@ -254,12 +254,12 @@
         .bg-unknown { background-color: #68A090; }
 
         /* 모달 시스템 */
-        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 100; }
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; justify-content: center; align-items: center; z-index: 1100; }
         .modal-content { background: #fff; padding: 20px; border-radius: 15px; width: 90%; max-width: 400px; max-height: 85vh; overflow-y: auto; }
         .modal-overlay.active { display: flex; }
         .grid-chars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
 
-        #loading { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 999; padding: 15px 30px; background: rgba(0,0,0,0.85); color: white; border-radius: 30px; font-weight: bold; }
+        #loading { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1200; padding: 15px 30px; background: rgba(0,0,0,0.85); color: white; border-radius: 30px; font-weight: bold; }
 
         /* [유지] 로스터 다중 필터 컨테이너 및 줄바꿈 설정 */
         #edit-filter-container { margin-bottom: 12px; }
@@ -4155,6 +4155,16 @@ const app = {
     },
 
     // 배틀 로스터 화면
+    // 배틀 기간 또는 준비기간(시작 7일 전부터 종료까지, 시각은 15:00 KST 기준)
+    isBattleOrPrepPeriod() {
+        const config = this.battleConfig;
+        if (!config || !config.isActive || !config.startDate || !config.endDate) return false;
+        const start = new Date(`${config.startDate}T15:00:00+09:00`).getTime();
+        const end = new Date(`${config.endDate}T15:00:00+09:00`).getTime();
+        const now = Date.now() + (Number(this.serverClockOffset) || 0);
+        return Number.isFinite(start) && Number.isFinite(end) && now >= start - 7 * 24 * 60 * 60 * 1000 && now <= end;
+    },
+
     // 멤버 탭 타입 필터: 진행중인 배틀 타입은 🔴 표시 후 '진행중인 배틀' 바로 아래로 (배틀 타입 순서)
     arrangeRosterFilterOptions() {
         const select = document.getElementById('roster-filter');
@@ -4164,7 +4174,7 @@ const app = {
         typeOptions.forEach((opt, idx) => {
             if (!opt.dataset.label) { opt.dataset.label = opt.textContent; opt.dataset.order = String(idx); }
         });
-        const active = !!(this.battleConfig && this.battleConfig.isActive);
+        const active = this.isBattleOrPrepPeriod();
         const battleTypes = active && Array.isArray(this.battleConfig.types) ? this.battleConfig.types : [];
         const battleOpt = document.getElementById('opt-battle');
         if (battleOpt) battleOpt.style.display = active ? '' : 'none';
@@ -4178,7 +4188,7 @@ const app = {
     openRosterView() {
         this.switchView('view-roster');
         this.arrangeRosterFilterOptions();
-        if(this.battleConfig && this.battleConfig.isActive) document.getElementById('roster-filter').value = 'battle';
+        if (this.isBattleOrPrepPeriod()) document.getElementById('roster-filter').value = 'battle';
         else document.getElementById('roster-filter').value = 'all';
         this.renderRosterList();
     },
@@ -4365,7 +4375,7 @@ const app = {
     CANDY_TYPES: [
         { key: 'yellow', name: '노랑 사탕', file: 'Yellow.png' },
         { key: 'attack', name: '어태커 사탕', file: 'Attack.png' },
-        { key: 'tech', name: '테크 사탕', file: 'Tech.png' },
+        { key: 'tech', name: '테크니컬 사탕', file: 'Tech.png' },
         { key: 'support', name: '서포트 사탕', file: 'Support.png' },
         { key: 'speed', name: '스피드 사탕', file: 'Speed.png' },
         { key: 'field', name: '필드 사탕', file: 'Field.png' },
