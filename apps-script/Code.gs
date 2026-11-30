@@ -1074,14 +1074,20 @@ function handleLogin(payload) {
   const headers = headerMap_(memberData[0]);
   let found = null;
   let foundElsewhere = false;
+  let foundUnaffiliated = false;
   for (let i = 1; i < memberData.length; i++) {
     if (stripPrefix_(memberData[i][headers.Name], "N_") === memberName && pinMatches_(memberData[i][headers.PIN], pin, "member")) {
-      if (normalizeGymCode_(memberData[i][headers.GYM_Code]) === gymCode) { found = { row: memberData[i], rowIndex: i + 1 }; break; }
+      const rowGym = normalizeGymCode_(memberData[i][headers.GYM_Code]);
+      if (rowGym === gymCode) { found = { row: memberData[i], rowIndex: i + 1 }; break; }
       foundElsewhere = true;
+      if (rowGym === "GYM-0000") foundUnaffiliated = true;
     }
   }
   if (!found) {
     recordFailure_("LOGIN", rateKey, PMEX_LIMITS.LOGIN);
+    // Same nickname+PIN exists only as an unaffiliated account: say so instead of "membership changed",
+    // which made members think their gym account was broken.
+    if (foundUnaffiliated) throw new PublicError_("GYM_MEMBERSHIP_CHANGED", "이 체육관에는 해당 닉네임·PIN 계정이 없습니다. 같은 닉네임·PIN의 무소속 계정이 있으니, 체육관 코드 GYM-0000으로 로그인하거나 체육관 멤버 목록의 닉네임과 PIN을 확인해 주세요.", { gymNotFound: true });
     if (foundElsewhere) throw new PublicError_("GYM_MEMBERSHIP_CHANGED", "체육관 소속 정보가 변경되었습니다. 새 체육관 코드로 로그인해 주세요.", { gymNotFound: true });
     throw new PublicError_("LOGIN_FAILED", "체육관 코드, 닉네임 또는 PIN이 일치하지 않습니다.");
   }
