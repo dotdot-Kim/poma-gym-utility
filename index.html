@@ -192,6 +192,9 @@
         /* EX존 캐릭터: 대표 캐릭터처럼 은은한 보라빛 테두리 + EX 뱃지 */
         .char-icon-container.exzone-frame { border-radius: 8px; box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.4), 0 0 6px rgba(192, 132, 252, 0.2); }
         .char-icon-container img.exzone-tag { position: absolute; top: 1px; right: 1px; z-index: 3; width: 20px; height: auto; pointer-events: none; filter: drop-shadow(0 0 1px rgba(255,255,255,0.9)); }
+        /* 멤버 탭: 전체·진행중 배틀 보기에서는 EX존 표시를 숨김 */
+        .hide-exzone .char-icon-container.exzone-frame { box-shadow: none; }
+        .hide-exzone .char-icon-container img.exzone-tag { display: none; }
         .roster-more-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 45px; height: 45px; border-radius: 8px; background: #e2e8f0; color: #475569; font-size: 0.75rem; font-weight: 800; flex-shrink: 0; }
         .candy-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
         .candy-row img { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
@@ -4212,6 +4215,7 @@ const app = {
         const summary = document.getElementById('roster-filter-summary');
         if (!container) return;
         container.innerHTML = '';
+        container.classList.toggle('hide-exzone', !exOnly && (filterVal === 'all' || filterVal === 'battle'));
         if (summary) summary.textContent = '';
 
         if (!this.gymData || !this.gymData.members || this.gymData.members.length === 0) {
