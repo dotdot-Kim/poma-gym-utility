@@ -102,7 +102,7 @@ const PMEX_DEBUFF_KEYS = Object.freeze({
   breaks: ["phys", "spec", "sync"]
 });
 
-const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion"]);
+const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion", "member_pin", "gym_name"]);
 const PMEX_MEMBERSHIP_ACTIONS = Object.freeze({ createGym: true, registerMember: true, leaveGym: true, transferGym: true, kickMember: true, deleteMember: true, reissueGymCode: true });
 const PMEX_PUBLIC_ACTIONS = Object.freeze({ createGym: true, registerMember: true, login: true, emergencyUnlock: true });
 const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
@@ -110,6 +110,8 @@ const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
   reissueGymCode: "reissue_code",
   updateNotice: "notice",
   changeAdminPin: "admin_pin",
+  adminResetMemberPin: "member_pin",
+  renameGym: "gym_name",
   adminCancelPosition: "strategy"
 });
 
@@ -197,6 +199,8 @@ function routeAction_(action, payload) {
     case "updateRoster": return handleUpdateRoster(payload);
     case "updateProfile": return handleUpdateProfile(payload);
     case "resetPin": return handleResetPin(payload);
+    case "adminResetMemberPin": return handleAdminResetMemberPin(payload);
+    case "renameGym": return handleRenameGym(payload);
     case "leaveGym": return handleLeaveGym(payload);
     case "transferGym": return handleTransferGym(payload);
     case "deleteMember": return handleDeleteMember(payload);
@@ -775,6 +779,62 @@ function handleVerifyAdminPin(payload) {
     PMEX_REQUEST_CONTEXT.admin = { claims: verifySignedToken_(token, "gym_admin").claims };
     return createResponse(true, "관리자 인증 성공", { scopes: PMEX_ADMIN_SCOPES.slice() });
   } finally { releaseSheetWriteLock_(lock); }
+}
+
+// Admin sets a new PIN for a member of the same gym (forgotten PIN recovery).
+function handleAdminResetMemberPin(payload) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
+  const targetUserId = validateUserId_(payload.targetUserId);
+  const newPin = validatePin_(payload.newPin, "새 PIN");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(PMEX_CONFIG.MEMBERSHIP_LOCK_MS)) throw busyError_();
+  try {
+    assertNoPendingAtomic_(member.gymCode);
+    refreshMemberContextUnderLock_(member);
+    requireAdmin_(payload, "member_pin");
+    const h = member.headers;
+    let targetRow = -1;
+    for (let i = 1; i < member.data.length; i++) {
+      if (String(member.data[i][h.User_ID]) === targetUserId && normalizeGymCode_(member.data[i][h.GYM_Code]) === member.gymCode) { targetRow = i + 1; break; }
+    }
+    if (targetRow < 0) throw new PublicError_("MEMBER_NOT_FOUND", "대상 멤버를 찾을 수 없습니다.");
+    const targetName = stripPrefix_(member.data[targetRow - 1][h.Name], "N_");
+    for (let i = 1; i < member.data.length; i++) {
+      if (i + 1 === targetRow) continue;
+      if (stripPrefix_(member.data[i][h.Name], "N_") === targetName && pinMatches_(member.data[i][h.PIN], newPin, "member")) {
+        throw new PublicError_("DUPLICATE_LOGIN", "같은 닉네임에서 해당 PIN은 사용할 수 없습니다.");
+      }
+    }
+    const encodedPin = hashPin_(newPin, "member", true);
+    member.sheet.getRange(targetRow, h.PIN + 1).setValue(encodedPin);
+    if (targetRow === member.rowIndex) member.row[h.PIN] = encodedPin;
+    // Sign the target out everywhere; they log in again with the new PIN.
+    bumpAuthVersion_("USER", targetUserId);
+    if (targetUserId === member.userId) {
+      const tokens = issueMemberTokens_(member.userId, member.gymCode);
+      PMEX_REQUEST_CONTEXT.authResponse.accessToken = tokens.accessToken;
+      PMEX_REQUEST_CONTEXT.authResponse.refreshToken = tokens.refreshToken;
+      PMEX_REQUEST_CONTEXT.authResponse.adminToken = issueAdminToken_(member.gymCode);
+    }
+    return createResponse(true, targetName + "님의 PIN이 초기화되었습니다.", { targetUserId: targetUserId });
+  } finally { releaseSheetWriteLock_(lock); }
+}
+
+function handleRenameGym(payload) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  if (member.gymCode === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속 계정에는 관리자 기능이 없습니다.");
+  const gymName = validateDisplayName_(payload.gymName, "체육관 이름", 12);
+  return withMemberWrite_(member, function(flush) {
+    requireAdmin_(payload, "gym_name");
+    const gymSheet = requireSheet_(SpreadsheetApp.getActiveSpreadsheet(), "Gym_List");
+    const gymInfo = findGymRow_(gymSheet, member.gymCode);
+    if (!gymInfo) throw new PublicError_("GYM_NOT_FOUND", "체육관 정보를 찾을 수 없습니다.");
+    gymSheet.getRange(gymInfo.rowIndex, headerMap_(gymInfo.data[0]).GYM_Name + 1).setValue("N_" + gymName);
+    flush();
+    bumpGymDataVersion_(member.gymCode);
+    return createResponse(true, "체육관 이름이 변경되었습니다.", { gymName: gymName, dataVersion: getGymDataVersion_(member.gymCode) });
+  });
 }
 
 function handleUpdateNotice(payload) {

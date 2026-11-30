@@ -1675,8 +1675,8 @@
         <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
             <button class="btn-accent" style="padding: 12px;" onclick="app.openNoticeEditorFromMenu()">📢 공지사항 작성 / 수정</button>
             
-            <button class="btn-outline" style="padding: 12px; opacity: 0.5;" onclick="alert('다음 단계에서 추가될 기능입니다.')">✏️ 체육관 이름 변경 (준비중)</button>
-            <button class="btn-outline" style="padding: 12px; opacity: 0.5;" onclick="alert('다음 단계에서 추가될 기능입니다.')">🔑 유저 PIN 초기화 (준비중)</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openRenameGymModal()">✏️ 체육관 이름 변경</button>
+            <button type="button" class="btn-outline" style="padding: 12px;" onclick="app.openMemberPinResetModal()">🔑 유저 PIN 초기화</button>
             <button class="btn-outline" style="padding: 12px;" onclick="app.openAdminPinModal()">🛡️ 관리자 PIN 변경</button>
             <button class="btn-outline" style="padding: 12px;" onclick="app.reissueGymCode()">🔄 체육관 코드 재발급</button>
             <button type="button" class="btn-outline" style="padding: 12px; color: #e74c3c; border-color: #e74c3c;" onclick="app.openKickMemberModal()">🚫 멤버 강퇴 관리</button>
@@ -1815,6 +1815,29 @@
         <div style="display: flex; gap: 10px;">
             <button class="btn-cancel" onclick="app.closeModal('modal-admin-pin')" style="flex: 1;">취소</button>
             <button type="button" class="btn-primary" onclick="app.submitChangeAdminPin()" style="flex: 1;">변경 완료</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-rename-gym" class="modal-overlay hidden"> <div class="modal-content">
+        <h3>✏️ 체육관 이름 변경</h3>
+        <p style="font-size: 0.9em; color: #666; margin-bottom: 15px;">새 체육관 이름을 입력해 주세요. (1~12자)</p>
+        <input type="text" id="rename-gym-input" maxlength="12" autocomplete="off" placeholder="새 체육관 이름" style="width: 100%; margin-bottom: 20px;">
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn-cancel" onclick="app.closeModal('modal-rename-gym')" style="flex: 1;">취소</button>
+            <button type="button" class="btn-primary" onclick="app.submitRenameGym()" style="flex: 1;">변경 완료</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-member-pin-reset" class="modal-overlay hidden"> <div class="modal-content">
+        <h3>🔑 유저 PIN 초기화</h3>
+        <p style="font-size: 0.9em; color: #666; margin-bottom: 15px; word-break: keep-all;">PIN을 잊은 멤버를 고르고 새 PIN을 정해 주세요.<br>해당 멤버는 모든 기기에서 로그아웃되고, 새 PIN으로 다시 로그인해야 합니다.</p>
+        <select id="member-pin-reset-select" class="input-field" style="margin-bottom: 12px; width: 100%; text-align: center;"></select>
+        <input type="text" id="member-pin-reset-input" maxlength="16" autocomplete="off" placeholder="새 PIN (4자리 이상)" style="width: 100%; margin-bottom: 20px;">
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn-cancel" onclick="app.closeModal('modal-member-pin-reset')" style="flex: 1;">취소</button>
+            <button type="button" class="btn-primary" onclick="app.submitMemberPinReset()" style="flex: 1;">초기화</button>
         </div>
     </div>
 </div>
@@ -2145,7 +2168,8 @@ const app = {
         'createGym', 'registerMember', 'submitVote', 'updateRoster', 'updateProfile',
         'resetPin', 'leaveGym', 'transferGym', 'deleteMember', 'kickMember',
         'reissueGymCode', 'submitOpinion', 'deleteOpinion', 'updateNotice',
-        'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets'
+        'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets',
+        'adminResetMemberPin', 'renameGym'
     ]),
 
     // 얇아진 스티키 바에서 필터창 열고 닫기
@@ -4649,6 +4673,71 @@ const app = {
     // ==========================================
     // [수정] 관리자 PIN 변경 기능 (현재 PIN 확인 생략)
     // ==========================================
+
+    openRenameGymModal() {
+        this.closeModal('modal-admin-menu');
+        setTimeout(() => {
+            const input = document.getElementById('rename-gym-input');
+            if (input) input.value = (this.gymData && this.gymData.gymName) || (this.session && this.session.gymName) || '';
+            this.openModal('modal-rename-gym');
+        }, 100);
+    },
+
+    async submitRenameGym() {
+        const input = document.getElementById('rename-gym-input');
+        const gymName = input ? input.value.trim() : '';
+        if (!gymName || gymName.length > 12) { alert("체육관 이름은 1~12자로 입력해 주세요."); return; }
+        const res = await this.api('renameGym', { gymName });
+        if (!res) return;
+        const name = res.gymName || gymName;
+        if (res.dataVersion !== undefined) this.dataVersion = null;
+        if (this.gymData) this.gymData.gymName = name;
+        if (this.session) {
+            this.session.gymName = name;
+            pmexStorage.setItem('pmex_session', JSON.stringify(this.session));
+        }
+        const nameEl = document.getElementById('home-gym-name');
+        if (nameEl) nameEl.innerText = name;
+        alert("✏️ 체육관 이름이 변경되었습니다.");
+        this.closeModal('modal-rename-gym');
+    },
+
+    openMemberPinResetModal() {
+        this.closeModal('modal-admin-menu');
+        setTimeout(() => {
+            const selectEl = document.getElementById('member-pin-reset-select');
+            const input = document.getElementById('member-pin-reset-input');
+            if (input) input.value = '';
+            if (!selectEl) return;
+            selectEl.innerHTML = '<option value="">PIN을 초기화할 멤버를 선택하세요</option>';
+            const members = (this.gymData && (this.gymData.gymMembers || this.gymData.members)) || [];
+            members.forEach(m => {
+                if (!m || !m.userId) return;
+                const option = document.createElement('option');
+                option.value = m.userId;
+                option.textContent = m.name || m.userId;
+                selectEl.appendChild(option);
+            });
+            if (selectEl.options.length <= 1) { alert("체육관 멤버 정보를 불러오지 못했습니다."); return; }
+            this.openModal('modal-member-pin-reset');
+        }, 100);
+    },
+
+    async submitMemberPinReset() {
+        const selectEl = document.getElementById('member-pin-reset-select');
+        const input = document.getElementById('member-pin-reset-input');
+        const targetUserId = selectEl ? selectEl.value : '';
+        const newPin = input ? input.value.trim() : '';
+        if (!targetUserId) { alert("PIN을 초기화할 멤버를 선택해 주세요."); return; }
+        if (newPin.length < 4 || newPin.length > 16 || /[\s<>"'`]/.test(newPin)) { alert("새 PIN은 공백 없이 4~16자로 입력해 주세요."); return; }
+        const option = selectEl.options[selectEl.selectedIndex];
+        const targetName = option ? option.textContent : '선택한 멤버';
+        if (!confirm(`[${targetName}] 멤버의 PIN을 새 PIN으로 바꿀까요?\n해당 멤버는 모든 기기에서 로그아웃됩니다.`)) return;
+        const res = await this.api('adminResetMemberPin', { targetUserId, newPin });
+        if (!res) return;
+        alert(`🔑 [${targetName}] 멤버의 PIN이 초기화되었습니다.\n새 PIN을 멤버에게 직접 전달해 주세요.`);
+        this.closeModal('modal-member-pin-reset');
+    },
 
     openAdminPinModal() {
         // 1. 기존 모달 닫기
