@@ -1206,7 +1206,7 @@ function cutoffsFromScores_(scores) {
   const cutoffs = { total: scores.length };
   PMEX_SPEC_TIER_RATIOS.forEach(function(pair) {
     if (!scores.length) { cutoffs[pair[0]] = null; return; }
-    const index = Math.min(scores.length - 1, Math.max(1, Math.ceil(scores.length * pair[1])) - 1);
+    const index = Math.min(scores.length - 1, Math.max(1, Math.ceil(scores.length * pair[1] - 1e-9)) - 1);
     cutoffs[pair[0]] = Math.round(scores[index] * 1000) / 1000;
   });
   return cutoffs;
