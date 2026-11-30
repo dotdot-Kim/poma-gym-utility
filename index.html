@@ -4155,8 +4155,29 @@ const app = {
     },
 
     // 배틀 로스터 화면
+    // 멤버 탭 타입 필터: 진행중인 배틀 타입은 🔴 표시 후 '진행중인 배틀' 바로 아래로 (배틀 타입 순서)
+    arrangeRosterFilterOptions() {
+        const select = document.getElementById('roster-filter');
+        if (!select) return;
+        const options = Array.from(select.options);
+        const typeOptions = options.filter(opt => opt.value.startsWith('Type_'));
+        typeOptions.forEach((opt, idx) => {
+            if (!opt.dataset.label) { opt.dataset.label = opt.textContent; opt.dataset.order = String(idx); }
+        });
+        const active = !!(this.battleConfig && this.battleConfig.isActive);
+        const battleTypes = active && Array.isArray(this.battleConfig.types) ? this.battleConfig.types : [];
+        const battleOpt = document.getElementById('opt-battle');
+        if (battleOpt) battleOpt.style.display = active ? '' : 'none';
+        const rank = opt => { const i = battleTypes.indexOf(opt.value); return i >= 0 ? i : 100 + Number(opt.dataset.order); };
+        typeOptions.sort((a, b) => rank(a) - rank(b)).forEach(opt => {
+            opt.textContent = battleTypes.includes(opt.value) ? `🔴 ${opt.dataset.label}` : opt.dataset.label;
+            select.appendChild(opt);
+        });
+    },
+
     openRosterView() {
         this.switchView('view-roster');
+        this.arrangeRosterFilterOptions();
         if(this.battleConfig && this.battleConfig.isActive) document.getElementById('roster-filter').value = 'battle';
         else document.getElementById('roster-filter').value = 'all';
         this.renderRosterList();
