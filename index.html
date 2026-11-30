@@ -2866,12 +2866,8 @@ const app = {
             for (const tier of ["Master", "Hyper", "Super", "Regular"]) {
                 if (cut[tier] !== null && cut[tier] !== undefined && totalScore >= cut[tier] - 1e-6) return tier;
             }
-            return "Beginner";
         }
-        if (totalScore >= 2150) return "Master";
-        if (totalScore >= 1500) return "Hyper";
-        if (totalScore >= 700) return "Super";
-        if (totalScore >= 100) return "Regular";
+        // 고정 점수 기준은 쓰지 않음. 서버 기준점이 아직 없으면 비기너로 둠.
         return "Beginner";
     },
 
@@ -6173,17 +6169,7 @@ const app = {
                     typeChars.sort((a,b) => (charDB[b.code]?.valueScore || 0) - (charDB[a.code]?.valueScore || 0));
 
                     // 티어 뱃지 기능
-                    let currentTier = "Beginner";
-                    if (typeof app.getTierByScore === 'function') {
-                        currentTier = app.getTierByScore(totalSpecScore);
-                    } else if (typeof this.getTierByScore === 'function') {
-                        currentTier = this.getTierByScore(totalSpecScore);
-                    } else {
-                        if (totalSpecScore >= 1500) currentTier = "Master";
-                        else if (totalSpecScore >= 1000) currentTier = "Hyper";
-                        else if (totalSpecScore >= 400) currentTier = "Super";
-                        else if (totalSpecScore >= 100) currentTier = "Regular";
-                    }
+                    const currentTier = app.getTierByScore(totalSpecScore);
 
                     const localTierMap = {
                         "Master": { img: "t5.png", effect: "tier-master" },
