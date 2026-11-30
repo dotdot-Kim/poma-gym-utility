@@ -1724,6 +1724,7 @@
             <button class="btn-outline" style="padding: 12px;" onclick="app.openAdminPinModal()">관리자 PIN 변경</button>
             <button class="btn-outline" style="padding: 12px;" onclick="app.reissueGymCode()">체육관 코드 재발급</button>
             <button type="button" class="btn-outline" style="padding: 12px; color: #e74c3c; border-color: #e74c3c;" onclick="app.openKickMemberModal()">멤버 강퇴 관리</button>
+            <button type="button" class="btn-outline" style="padding: 12px; color: #fff; background: #c0392b; border-color: #c0392b;" onclick="app.openCloseGymModal()">체육관 폐쇄</button>
         </div>
 
         <button class="btn-outline" onclick="app.closeModal('modal-admin-menu')">닫기</button>
@@ -1870,6 +1871,25 @@
         <div style="display: flex; gap: 10px;">
             <button type="button" class="btn-cancel" onclick="app.closeModal('modal-rename-gym')" style="flex: 1;">취소</button>
             <button type="button" class="btn-primary" onclick="app.submitRenameGym()" style="flex: 1;">변경 완료</button>
+        </div>
+    </div>
+</div>
+
+<div id="modal-close-gym" class="modal-overlay hidden"> <div class="modal-content">
+        <h3 style="color: #c0392b;">체육관 폐쇄</h3>
+        <div style="background: #fdecea; border: 1px solid #e74c3c; border-radius: 10px; padding: 12px; margin-bottom: 14px; font-size: 0.88em; color: #922b21; text-align: left; word-break: keep-all; line-height: 1.6;">
+            <b>되돌릴 수 없는 작업입니다.</b><br>
+            · 체육관과 공략(전략) 기록이 삭제됩니다.<br>
+            · 관리자를 포함한 멤버 전원이 무소속(GYM-0000)으로 옮겨지고 로그아웃됩니다.<br>
+            · 각자의 로스터와 투표는 그대로 남으며, 체육관 코드 GYM-0000으로 다시 로그인할 수 있습니다.<br>
+            · 이 체육관 코드로는 더 이상 입장할 수 없습니다.
+        </div>
+        <p style="font-size: 0.9em; color: #444; margin-bottom: 8px; word-break: keep-all;">계속하려면 아래 문구를 그대로 입력해 주세요.</p>
+        <p id="close-gym-phrase" style="font-weight: 800; color: #c0392b; margin-bottom: 10px; word-break: break-all;"></p>
+        <input type="text" id="close-gym-input" maxlength="40" autocomplete="off" placeholder="체육관이름/체육관 폐쇄" style="width: 100%; margin-bottom: 20px;" oninput="app.updateCloseGymButton()">
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn-cancel" onclick="app.closeModal('modal-close-gym')" style="flex: 1;">취소</button>
+            <button type="button" id="close-gym-submit" class="btn-primary" onclick="app.submitCloseGym()" style="flex: 1; background: #c0392b; border-color: #c0392b;" disabled>폐쇄하기</button>
         </div>
     </div>
 </div>
@@ -2239,7 +2259,7 @@ const app = {
         'resetPin', 'leaveGym', 'transferGym', 'deleteMember', 'kickMember',
         'reissueGymCode', 'submitOpinion', 'deleteOpinion', 'updateNotice',
         'changeAdminPin', 'batchStrategyUpdate', 'adminCancelPosition', 'updateMemberTickets',
-        'adminResetMemberPin', 'renameGym', 'updateCandies'
+        'adminResetMemberPin', 'renameGym', 'updateCandies', 'closeGym'
     ]),
 
     // 얇아진 스티키 바에서 필터창 열고 닫기
@@ -2627,7 +2647,7 @@ const app = {
         } finally { if (pinEl) pinEl.value = ''; }
     },
 
-    membershipActions: new Set(['createGym','registerMember','leaveGym','transferGym','kickMember','deleteMember','reissueGymCode']),
+    membershipActions: new Set(['createGym','registerMember','leaveGym','transferGym','kickMember','deleteMember','reissueGymCode','closeGym']),
     membershipInFlight: false,
     serverWriteRetryNotBefore: 0,
     membershipOutcome: null,
@@ -2699,7 +2719,7 @@ const app = {
             if (this.memberAuthPersisted !== false) this.clearPendingMembership(pending.operationId);
             this.renderMembershipRecovery();
             if(result.operationState==='not_committed') {alert('이전 회원 작업은 반영되지 않았습니다. 내용을 확인하고 다시 실행해 주세요.');return result;}
-            if(['leaveGym','transferGym','deleteMember'].includes(pending.action)) {alert('이전 회원 작업이 완료되었습니다.');this.logout(false);return result;}
+            if(['leaveGym','transferGym','deleteMember','closeGym'].includes(pending.action)) {alert('이전 회원 작업이 완료되었습니다.');this.logout(false);return result;}
             if(pending.action==='createGym') {
                 this.tempCreatedGymCode=result.gymCode;
                 const el=document.getElementById('success-gym-code');if(el)el.innerText=result.gymCode;
@@ -2813,7 +2833,7 @@ const app = {
     retrySafeActions: new Set([
         'getGymData', 'getTierList', 'getMyVote', 'getStrategyData', 'login',
         'batchStrategyUpdate', 'updateRoster', 'updateCandies', 'updateMemberTickets', 'submitVote', 'submitOpinion',
-        'createGym', 'registerMember', 'leaveGym', 'transferGym', 'kickMember', 'deleteMember', 'reissueGymCode',
+        'createGym', 'registerMember', 'leaveGym', 'transferGym', 'kickMember', 'deleteMember', 'reissueGymCode', 'closeGym',
         'recoverMembershipOperation'
     ]),
     netLog: null,
@@ -5160,6 +5180,41 @@ const app = {
         if (nameEl) nameEl.innerText = name;
         alert("체육관 이름이 변경되었습니다.");
         this.closeModal('modal-rename-gym');
+    },
+
+    closeGymPhrase() {
+        const name = String((this.gymData && this.gymData.gymName) || (this.session && this.session.gymName) || '').trim();
+        return `${name}/체육관 폐쇄`;
+    },
+
+    openCloseGymModal() {
+        this.closeModal('modal-admin-menu');
+        setTimeout(() => {
+            const phrase = document.getElementById('close-gym-phrase');
+            const input = document.getElementById('close-gym-input');
+            if (phrase) phrase.innerText = this.closeGymPhrase();
+            if (input) input.value = '';
+            this.updateCloseGymButton();
+            this.openModal('modal-close-gym');
+        }, 100);
+    },
+
+    updateCloseGymButton() {
+        const input = document.getElementById('close-gym-input');
+        const button = document.getElementById('close-gym-submit');
+        if (button) button.disabled = !input || input.value.trim() !== this.closeGymPhrase();
+    },
+
+    async submitCloseGym() {
+        const input = document.getElementById('close-gym-input');
+        const confirmText = input ? input.value.trim() : '';
+        if (confirmText !== this.closeGymPhrase()) { alert(`확인 문구가 일치하지 않습니다.\n"${this.closeGymPhrase()}"를 정확히 입력해 주세요.`); return; }
+        if (!confirm('정말 체육관을 폐쇄하시겠습니까?\n이 작업은 되돌릴 수 없습니다.')) return;
+        const res = await this.api('closeGym', { confirmText });
+        if (!res) return;
+        this.closeModal('modal-close-gym');
+        alert(`${res.movedMembers !== undefined ? `멤버 ${res.movedMembers}명이 무소속으로 옮겨졌고 ` : ''}체육관이 폐쇄되었습니다.\n\n본인 로스터에는 체육관 코드 [GYM-0000]으로 다시 로그인하면 됩니다.`);
+        this.logout(false);
     },
 
     openMemberPinResetModal() {

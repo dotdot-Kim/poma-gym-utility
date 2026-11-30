@@ -129,8 +129,8 @@ const PMEX_DEBUFF_KEYS = Object.freeze({
   breaks: ["phys", "spec", "sync"]
 });
 
-const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion", "member_pin", "gym_name"]);
-const PMEX_MEMBERSHIP_ACTIONS = Object.freeze({ createGym: true, registerMember: true, leaveGym: true, transferGym: true, kickMember: true, deleteMember: true, reissueGymCode: true });
+const PMEX_ADMIN_SCOPES = Object.freeze(["notice", "kick", "admin_pin", "reissue_code", "strategy", "tickets", "opinion", "member_pin", "gym_name", "close_gym"]);
+const PMEX_MEMBERSHIP_ACTIONS = Object.freeze({ createGym: true, registerMember: true, leaveGym: true, transferGym: true, kickMember: true, deleteMember: true, reissueGymCode: true, closeGym: true });
 const PMEX_PUBLIC_ACTIONS = Object.freeze({ createGym: true, registerMember: true, login: true, emergencyUnlock: true });
 // Read-only requests that can be answered without loading every member's roster.
 const PMEX_LIGHT_AUTH_ACTIONS = Object.freeze({ getGymData: true, getStrategyData: true, getTierList: true, getMyVote: true });
@@ -142,6 +142,7 @@ const PMEX_ADMIN_ACTION_SCOPES = Object.freeze({
   changeAdminPin: "admin_pin",
   adminResetMemberPin: "member_pin",
   renameGym: "gym_name",
+  closeGym: "close_gym",
   adminCancelPosition: "strategy"
 });
 
@@ -823,7 +824,7 @@ function refreshPresentedAdminToken_(payload) {
 function assertAdminScope_(claims, requiredScope) {
   const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
   // Admin tokens issued before member_pin/gym_name existed still carry full admin rights.
-  if ((requiredScope === "member_pin" || requiredScope === "gym_name") && scopes.indexOf("admin_pin") >= 0) return;
+  if ((requiredScope === "member_pin" || requiredScope === "gym_name" || requiredScope === "close_gym") && scopes.indexOf("admin_pin") >= 0) return;
   if (requiredScope && scopes.indexOf(requiredScope) === -1) throw new PublicError_("ADMIN_SCOPE_INVALID", "해당 관리자 기능을 실행할 권한이 없습니다.");
 }
 
@@ -3908,6 +3909,59 @@ function planDeleteMember_(payload, plan) {
 
 }
 
+const PMEX_CLOSE_GYM_PHRASE = "체육관 폐쇄";
+// Closing a gym moves every member (the admin too) to GYM-0000 with Prev_Gym recorded,
+// then deletes the gym and its strategy row. Rosters, votes and accounts stay.
+// The admin must type "<gym name>/체육관 폐쇄" exactly.
+function planCloseGym_(payload, plan) {
+  const member = PMEX_REQUEST_CONTEXT.member;
+  const gym = member.gymCode;
+  if (gym === "GYM-0000") throw new PublicError_("INVALID_GYM", "무소속은 폐쇄할 수 없습니다.");
+  assertNoPendingAtomic_();
+  refreshMemberContextUnderLock_(member);
+  requireAdmin_(payload, "close_gym");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const gymSheet = requireSheet_(ss, "Gym_List");
+  const strategySheet = requireSheet_(ss, "Strategy_DB");
+  const gymInfo = findGymRow_(gymSheet, gym);
+  if (!gymInfo) throw new PublicError_("GYM_NOT_FOUND", "체육관 정보를 찾을 수 없습니다.");
+  const gymName = String(stripPrefix_(gymInfo.row[1], "N_")).trim();
+  const typed = String(payload.confirmText === undefined || payload.confirmText === null ? "" : payload.confirmText).trim();
+  const cut = typed.lastIndexOf("/");
+  const typedName = cut >= 0 ? typed.substring(0, cut).trim() : "";
+  const typedPhrase = cut >= 0 ? typed.substring(cut + 1).trim() : "";
+  if (!gymName || typedName !== gymName || typedPhrase !== PMEX_CLOSE_GYM_PHRASE) {
+    throw new PublicError_("CLOSE_CONFIRM_MISMATCH", "확인 문구가 일치하지 않습니다. \"" + gymName + "/" + PMEX_CLOSE_GYM_PHRASE + "\"를 정확히 입력해 주세요.");
+  }
+  const data = member.sheet.getDataRange().getValues();
+  const h = headerMap_(data[0]);
+  const now = new Date().toISOString();
+  let moved = 0;
+  for (let i = 1; i < data.length; i++) {
+    if (normalizeGymCode_(data[i][h.GYM_Code]) !== gym) continue;
+    const userId = String(data[i][h.User_ID]).trim();
+    membershipSet_(plan, member.sheet, [i + 1, h.GYM_Code + 1], [["GYM-0000"]]);
+    membershipSet_(plan, member.sheet, [i + 1, h.Left_At + 1], [[now]]);
+    planPrevGym_(plan, member.sheet, h, i + 1, gym);
+    membershipAuthVersion_(plan, "USER", userId);
+    moved += 1;
+  }
+  membershipSheet_(plan, strategySheet);
+  const strategyData = strategySheet.getDataRange().getValues();
+  for (let i = 1; i < strategyData.length; i++) {
+    if (normalizeGymCode_(strategyData[i][0]) === gym) {
+      plan.writes.push({ deleteDimension: { range: { sheetId: strategySheet.getSheetId(), dimension: "ROWS", startIndex: i, endIndex: i + 1 } } });
+      break;
+    }
+  }
+  membershipSheet_(plan, gymSheet);
+  plan.writes.push({ deleteDimension: { range: { sheetId: gymSheet.getSheetId(), dimension: "ROWS", startIndex: gymInfo.rowIndex - 1, endIndex: gymInfo.rowIndex } } });
+  membershipAuthVersion_(plan, "GYM_ADMIN", gym);
+  membershipGymVersion_(plan, gym);
+  membershipGymVersion_(plan, "GYM-0000");
+  return membershipPlanResult_(plan, "체육관이 폐쇄되었습니다. 멤버 " + moved + "명이 무소속으로 옮겨졌습니다.", { closedGymCode: gym, movedMembers: moved, loggedOut: true });
+}
+
 function planReissueGymCode_(payload, plan) {
   const member = PMEX_REQUEST_CONTEXT.member;
   const oldGym = member.gymCode;
@@ -4030,7 +4084,7 @@ function membershipIdentity_(payload) {
 }
 function membershipBodyHash_(payload, action) {
   const fields = { createGym: ["gymName","adminPin"], registerMember: ["gymCode","memberName","pin"],
-    leaveGym: [], transferGym: ["targetGymCode"], kickMember: ["targetUserId"], deleteMember: [], reissueGymCode: [] };
+    leaveGym: [], transferGym: ["targetGymCode"], kickMember: ["targetUserId"], deleteMember: [], reissueGymCode: [], closeGym: ["confirmText"] };
   const body = { action: action };
   fields[action].forEach(function(key) { body[key] = payload[key] === undefined ? null : payload[key]; });
   // A keyed hash prevents offline guessing of short PINs from receipt hashes.
@@ -4069,7 +4123,7 @@ function membershipAfter_(plan, action) {
   if (action === "createGym") return null;
   if (action === "deleteMember") return { deleted: true };
   const member = PMEX_REQUEST_CONTEXT.member;
-  const gym = action === "leaveGym" ? "GYM-0000" : action === "transferGym" ? plan.result.gymCode : member.gymCode;
+  const gym = (action === "leaveGym" || action === "closeGym") ? "GYM-0000" : action === "transferGym" ? plan.result.gymCode : member.gymCode;
   return { userId: member.userId, gymCode: gym,
     authVersion: plan.effects["AUTH_VERSION_USER_"+member.userId] || getAuthVersion_("USER",member.userId),
     adminVersion: plan.effects["AUTH_VERSION_GYM_ADMIN_"+gym] || getAuthVersion_("GYM_ADMIN",gym) };
@@ -4110,7 +4164,7 @@ function handleMembershipOperation_(payload, action) {
     const before = actor ? { userId:actor.userId,gymCode:actor.gymCode,authVersion:getAuthVersion_("USER",actor.userId),adminVersion:getAuthVersion_("GYM_ADMIN",actor.gymCode) } : null;
     const plan = { writes:[], effects:{}, checked:{} };
     if (actor) membershipSheet_(plan, actor.sheet);
-    const planners = { createGym:planCreateGym_,registerMember:planRegisterMember_,leaveGym:planLeaveGym_,transferGym:planTransferGym_,kickMember:planKickMember_,deleteMember:planDeleteMember_,reissueGymCode:planReissueGymCode_ };
+    const planners = { createGym:planCreateGym_,registerMember:planRegisterMember_,leaveGym:planLeaveGym_,transferGym:planTransferGym_,kickMember:planKickMember_,deleteMember:planDeleteMember_,reissueGymCode:planReissueGymCode_,closeGym:planCloseGym_ };
     planners[action](payload,plan);
     const receipt = { kind:"membership",action:action,keyHash:identity.keyHash,message:plan.message,result:plan.result,before:before,after:membershipAfter_(plan,action) };
     const operation = { id:identity.id,hash:hash,actor:before?before.userId:"PUBLIC",gym:before?before.gymCode:"GYM-0000",sheet:log,effects:plan.effects };
