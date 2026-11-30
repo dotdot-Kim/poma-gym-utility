@@ -1339,7 +1339,7 @@
                         <h2 id="home-gym-name">체육관 불러오는 중...</h2>
                         <span id="home-gym-code">GYM-CODE</span>
                     </div>
-                    <button type="button" style="width: auto; margin: 0; padding: 6px 12px; font-size: 0.8rem; font-weight: bold; border-radius: 8px; border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.15); color: inherit; cursor: pointer; white-space: nowrap;" onclick="app.openModal('modal-options')">옵션</button>
+                    <button type="button" style="width: 34px; height: 34px; margin: 0; padding: 4px; border: none; background: transparent; cursor: pointer; flex-shrink: 0;" onclick="app.openModal('modal-options')" title="옵션" aria-label="옵션"><img src="./icons/ui/gear.png" alt="" style="width: 26px; height: 26px; object-fit: contain; display: block;"></button>
                 </div>
                 
                 <div class="compact-profile">
@@ -1351,7 +1351,7 @@
                 </div>
 
                 <div class="notice-banner" onclick="app.openNoticeDetailModal()">
-                    <div class="notice-icon" style="font-size: 12px; font-weight: 800; color: #92400e;">공지</div>
+                    <div class="notice-icon">📢</div>
                     <div class="notice-text-wrapper">
                         <div class="notice-marquee" id="home-notice-text">
                             등록된 체육관 공지사항이 없습니다.
@@ -1378,8 +1378,8 @@
             </div>
 
             <div class="widget-row">
-                <div class="widget-half" onclick="app.openEditRosterView()">내 로스터 수정</div>
-                <div class="widget-half" onclick="app.switchView('view-tierlist');">집단지성 티어리스트</div>
+                <div class="widget-half" onclick="app.openEditRosterView()">⚔️ 내 로스터 수정</div>
+                <div class="widget-half" onclick="app.switchView('view-tierlist');">🏆 집단지성 티어리스트</div>
             </div>
 
         </div>
